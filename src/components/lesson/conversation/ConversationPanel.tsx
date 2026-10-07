@@ -1,22 +1,39 @@
 "use client";
 
-import { Loader2, Send, WifiOff } from "lucide-react";
+import { Loader2, RotateCcw, Send, WifiOff } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { WarmupState } from "@/lib/conversation/session";
 import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS } from "@/lib/conversation/rules";
 import { ConversationReview } from "./ConversationReview";
 import { useConversation } from "./useConversation";
+import { useVoice, type VoiceDeps } from "./useVoice";
+import { MicButton, MicHint, ServiceIndicators, SoundToggle } from "./VoiceControls";
 
 const SECONDARY_BTN =
   "flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-5 py-3 font-display font-bold text-foreground enabled:hover:bg-surface-2 disabled:opacity-40";
 const PRIMARY_BTN =
   "flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 font-display font-bold text-on-primary enabled:hover:opacity-90 disabled:opacity-40";
 
-function Bubble({ role, children }: { role: "partner" | "learner"; children: ReactNode }) {
+/** Recognised speech appended to what the learner had typed before pressing the mic. */
+const withDraft = (base: string, spoken: string): string =>
+  (base.trim() && spoken ? `${base.trimEnd()} ${spoken}` : base.trim() ? base : spoken).slice(0, MAX_TURN_CHARS);
+
+function Bubble({ role, children, onReplay, replayDisabled }: {
+  role: "partner" | "learner";
+  children: ReactNode;
+  onReplay?: () => void;
+  replayDisabled?: boolean;
+}) {
   return role === "partner" ? (
-    <li className="flex justify-start">
+    <li className="flex items-end justify-start gap-1">
       <span className="sr-only">Partner: </span>
       <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-surface-2 px-4 py-2 text-foreground">{children}</p>
+      {onReplay && (
+        <button type="button" aria-label="Replay this reply" onClick={onReplay} disabled={replayDisabled}
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground enabled:hover:text-foreground disabled:opacity-40">
+          <RotateCcw size={16} aria-hidden />
+        </button>
+      )}
     </li>
   ) : (
     <li className="flex justify-end">
@@ -26,8 +43,15 @@ function Bubble({ role, children }: { role: "partner" | "learner"; children: Rea
   );
 }
 
-export function ConversationPanel({ lessonId, initial, onDone }: { lessonId: string; initial: WarmupState; onDone: () => void }) {
-  const c = useConversation(lessonId, initial, onDone);
+export function ConversationPanel({ lessonId, initial, onDone, voice }: {
+  lessonId: string;
+  initial: WarmupState;
+  onDone: () => void;
+  /** Test seam: fake player / speech input / health check. Defaults create the real ones. */
+  voice?: VoiceDeps;
+}) {
+  const v = useVoice(voice);
+  const c = useConversation(lessonId, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
@@ -48,6 +72,33 @@ export function ConversationPanel({ lessonId, initial, onDone }: { lessonId: str
   useEffect(() => {
     if (c.phase === "analysisFailed") retryRef.current?.focus();
   }, [c.phase]);
+
+  const skip = () => {
+    v.stopAudio();
+    void c.skip();
+  };
+  const finish = () => {
+    v.stopAudio();
+    void c.finish();
+  };
+  const send = () => {
+    if (v.listening) v.abandonListening(); // a late transcript must not refill the sent input
+    void c.send();
+  };
+  function toggleMic() {
+    if (v.listening) {
+      v.stopListening();
+      return;
+    }
+    const base = c.draft;
+    v.startListening({
+      onInterim: (t) => c.setDraft(withDraft(base, t)),
+      // final replaces interim; an empty final (error, no speech) keeps what is already in the input
+      onFinal: (t) => {
+        if (t) c.setDraft(withDraft(base, t));
+      },
+    });
+  }
 
   if (c.phase === "review" && c.reviewState) {
     return <ConversationReview state={c.reviewState} onContinue={onDone} />;
@@ -71,8 +122,8 @@ export function ConversationPanel({ lessonId, initial, onDone }: { lessonId: str
         </p>
         {c.error && <p role="alert" className="text-danger">{c.error}</p>}
         <div className="flex flex-wrap justify-end gap-3">
-          <button type="button" onClick={() => void c.skip()} disabled={c.skipping} className={SECONDARY_BTN}>Continue without review</button>
-          <button ref={retryRef} type="button" onClick={() => void c.finish()} disabled={c.skipping} className={PRIMARY_BTN}>Try again</button>
+          <button type="button" onClick={skip} disabled={c.skipping} className={SECONDARY_BTN}>Continue without review</button>
+          <button ref={retryRef} type="button" onClick={finish} disabled={c.skipping} className={PRIMARY_BTN}>Try again</button>
         </div>
       </section>
     );
@@ -85,8 +136,9 @@ export function ConversationPanel({ lessonId, initial, onDone }: { lessonId: str
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
-    void c.send();
+    send();
   }
+  const inputDisabled = c.streaming || c.skipping || locked;
 
   return (
     <section className="flex flex-col gap-4 rounded-card border border-border bg-surface p-5 shadow-sm">
@@ -97,6 +149,10 @@ export function ConversationPanel({ lessonId, initial, onDone }: { lessonId: str
           <span>{c.learnerTurns} of {TARGET_TURNS}</span>
         </p>
       </header>
+      <div className="-mt-2 flex flex-wrap items-center justify-between gap-2">
+        <ServiceIndicators health={v.health} mode={v.mode} sttState={v.sttState} />
+        <SoundToggle muted={v.muted} onToggle={v.toggleMuted} />
+      </div>
 
       {c.phase === "starting" && (
         <p role="status" className="flex items-center gap-2 text-muted-foreground">
@@ -113,7 +169,9 @@ export function ConversationPanel({ lessonId, initial, onDone }: { lessonId: str
 
       <ol ref={listRef} aria-label="Conversation" aria-live="polite" aria-busy={c.streaming} className="flex max-h-[28rem] flex-col gap-3 overflow-y-auto">
         {c.turns.map((t) => (
-          <Bubble key={t.id} role={t.role}>{t.text}</Bubble>
+          <Bubble key={t.id} role={t.role} onReplay={t.role === "partner" ? () => v.replay(t.text) : undefined} replayDisabled={v.mode === "off"}>
+            {t.text}
+          </Bubble>
         ))}
         {c.pending !== null && (
           <Bubble role="partner">
@@ -138,7 +196,7 @@ export function ConversationPanel({ lessonId, initial, onDone }: { lessonId: str
             <p className="font-semibold">Conversation partner is offline</p>
             <p className="text-sm text-muted-foreground">Your message is kept. Try again, or skip the conversation.</p>
           </div>
-          <button type="button" onClick={() => void c.send()} disabled={c.streaming || !c.draft.trim()} className={SECONDARY_BTN}>
+          <button type="button" onClick={send} disabled={c.streaming || !c.draft.trim()} className={SECONDARY_BTN}>
             Try again
           </button>
         </div>
@@ -148,32 +206,36 @@ export function ConversationPanel({ lessonId, initial, onDone }: { lessonId: str
       {c.phase !== "starting" && c.phase !== "startFailed" && (atLimit ? (
         <p className="rounded-xl bg-surface-2 p-3 text-center font-semibold">You&apos;ve reached the turn limit</p>
       ) : (
-        <div className="flex items-end gap-2">
-          <textarea
-            ref={inputRef}
-            aria-label="Your message"
-            rows={2}
-            maxLength={MAX_TURN_CHARS}
-            value={c.draft}
-            disabled={c.streaming || c.skipping || locked}
-            onChange={(e) => c.setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Type your reply - Enter to send, Shift+Enter for a new line"
-            className="min-h-11 flex-1 resize-y rounded-xl border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
-          />
-          <button type="button" aria-label="Send" onClick={() => void c.send()} disabled={c.streaming || c.skipping || locked || !c.draft.trim()}
-            className={`${PRIMARY_BTN} min-w-11 px-3`}>
-            <Send size={18} aria-hidden />
-          </button>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-end gap-2">
+            <MicButton listening={v.listening} disabled={v.sttState === "unsupported" || (!v.listening && inputDisabled)} onClick={toggleMic} />
+            <textarea
+              ref={inputRef}
+              aria-label="Your message"
+              rows={2}
+              maxLength={MAX_TURN_CHARS}
+              value={c.draft}
+              disabled={inputDisabled}
+              onChange={(e) => c.setDraft(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="Type your reply - Enter to send, Shift+Enter for a new line"
+              className="min-h-11 flex-1 resize-y rounded-xl border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+            />
+            <button type="button" aria-label="Send" onClick={send} disabled={inputDisabled || !c.draft.trim()}
+              className={`${PRIMARY_BTN} min-w-11 px-3`}>
+              <Send size={18} aria-hidden />
+            </button>
+          </div>
+          <MicHint listening={v.listening} sttState={v.sttState} />
         </div>
       ))}
 
       <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={() => void c.skip()} disabled={c.skipping || c.phase === "starting"}
+        <button type="button" onClick={skip} disabled={c.skipping || c.phase === "starting"}
           className="min-h-11 rounded-xl px-4 py-3 font-display font-bold text-muted-foreground enabled:hover:text-foreground disabled:opacity-40">
           Skip conversation
         </button>
-        <button type="button" onClick={() => void c.finish()} disabled={!canFinish}
+        <button type="button" onClick={finish} disabled={!canFinish}
           className={c.learnerTurns >= TARGET_TURNS ? PRIMARY_BTN : SECONDARY_BTN}>
           Finish &amp; review
         </button>

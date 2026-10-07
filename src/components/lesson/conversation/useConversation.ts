@@ -43,7 +43,14 @@ const isState = (v: unknown): v is WarmupState =>
  * Client state machine of the warm-up conversation: start -> chat (streamed turns) -> finish ->
  * review / skip. The local transcript is authoritative for display once a turn completes.
  */
-export function useConversation(lessonId: string, initial: WarmupState, onDone: () => void) {
+export interface ReplyListener {
+  /** Newly visible partner text (the connection-lost marker is never included). */
+  onReplyDelta(text: string): void;
+  /** The reply finished (completed or cut off by a dropped connection); not called on Skip. */
+  onReplyEnd(): void;
+}
+
+export function useConversation(lessonId: string, initial: WarmupState, onDone: () => void, replyListener?: ReplyListener) {
   const initialPhase = (): ConversationPhase => {
     if (initial.status === null) return "starting";
     if (initial.status === "ACTIVE") return "chat";
@@ -68,6 +75,8 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
   const localId = useRef(0);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+  const listenerRef = useRef(replyListener);
+  listenerRef.current = replyListener;
 
   const start = useCallback(async () => {
     setPhase("starting");
@@ -119,6 +128,13 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
       setError(message);
     };
     let received = "";
+    let fed = ""; // visible text already handed to the reply listener
+    const feed = (visible: string) => {
+      if (visible.length > fed.length && visible.startsWith(fed)) {
+        listenerRef.current?.onReplyDelta(visible.slice(fed.length));
+        fed = visible;
+      }
+    };
     const abort = new AbortController();
     turnAbort.current = abort;
     const keepPartial = () => {
@@ -144,7 +160,9 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
           const { done, value } = await reader.read();
           if (done) break;
           received += decoder.decode(value, { stream: true });
-          setPending(stripMarker(received));
+          const visible = stripMarker(received);
+          setPending(visible);
+          feed(visible);
         }
         received += decoder.decode();
       } catch {
@@ -157,6 +175,8 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
         received = received.slice(0, -CONNECTION_LOST.length);
       }
       const reply = received.trimEnd();
+      feed(stripMarker(reply)); // a partial marker left by a dropped stream is never spoken
+      listenerRef.current?.onReplyEnd();
       setTurns((prev) => (reply ? [...prev, { id: `${id}-reply`, role: "partner", text: reply, turnIndex: prev.length, corrections: null }] : prev));
       if (lost) setNotice("The connection was lost mid-reply. You can keep talking or finish.");
     } catch {
