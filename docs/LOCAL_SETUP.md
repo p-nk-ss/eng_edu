@@ -139,9 +139,9 @@ pip install -r requirements.txt
 python -m uvicorn api.src.main:app --host 0.0.0.0 --port 8880
 ```
 
-`KOKORO_URL` → `http://localhost:8880`. The app requests streaming audio so playback starts before
-generation finishes; if the service is unreachable at lesson start, the app falls back to browser
-`speechSynthesis` silently (with a UI indicator).
+`KOKORO_URL` → `http://localhost:8880`. The app speaks the partner's reply sentence by sentence; if
+Kokoro is unreachable, it falls back to browser `speechSynthesis` (the Voice indicator shows which
+engine is active). It never blocks the lesson.
 
 ---
 
@@ -149,8 +149,8 @@ generation finishes; if the service is unreachable at lesson start, the app fall
 
 STT uses Chrome's `webkitSpeechRecognition`, which **streams microphone audio to Google's servers**
 — it is **not** local and **requires an internet connection**. This is the one part of the "local"
-stack that leaves the machine. It is also **not** covered by the lesson-start health check (which
-only probes LM Studio and Kokoro), so an offline machine will pass the health check but STT will
+stack that leaves the machine. It is also **not** covered by the app's health check (`/api/health`, which
+only probes LM Studio and Kokoro), so an offline machine will look healthy but STT will
 fail at capture time. A local **faster-whisper** service is the planned post-MVP replacement
 (behind the same `lib/stt.ts` interface).
 
@@ -170,6 +170,8 @@ Put these in `.env.local` at the project root:
 | `LOCAL_LLM_URL` | `http://localhost:1234/v1` | LM Studio server. |
 | `LOCAL_LLM_MODEL` | `qwen3-14b` | Model id as shown in LM Studio. |
 | `KOKORO_URL` | `http://localhost:8880` | Kokoro TTS service. |
+| `KOKORO_VOICE` | `af_heart` | Optional. Kokoro voice id. |
+| `KOKORO_SPEED` | `1` | Optional. Speech speed multiplier. |
 | `LLM_ROLE_<ROLE>` | `local` \| `agent` \| `api` | Optional per-role override (e.g. `LLM_ROLE_CONVERSATION=agent`). |
 
 Start the app:
@@ -211,7 +213,9 @@ curl http://localhost:8880/v1/audio/speech `
   -d '{ "model": "kokoro", "input": "Hello, this is a test.", "voice": "af_sky", "response_format": "mp3" }' `
   --output test.mp3
 ```
-A playable `test.mp3` means TTS is up. (The app also health-checks `KOKORO_URL` on lesson start.)
+A playable `test.mp3` means TTS is up. (The app checks `KOKORO_URL` through `/api/health` when the conversation opens; it never blocks the lesson.)
+
+**Voice latency:** `npm run voice:bench` (project root) streams 3 fixed learner lines through LM Studio, synthesizes the first sentence of each reply through Kokoro, and prints a timing table plus an estimate against the 1.5 s target. If either service is down it names which one and exits with code 1.
 
 ---
 

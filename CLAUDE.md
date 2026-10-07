@@ -42,6 +42,7 @@ npm run lesson:generate -- --days-ahead N   # pretend "now" is N days ahead (due
 npm run answer:check       # grade one answer live (Jev + Claude) against a real/synthetic exercise; no DB writes
 npm run lessons:backfill   # M4a one-off: score lessons completed before M4a and advance their topics
 npm run conversation:try   # M5a: live terminal warm-up conversation (LM Studio) + one Claude analysis call; no DB writes
+npm run voice:bench        # M5b: voice latency benchmark (LM Studio + Kokoro), 3 fixed lines; no DB writes
 ```
 
 ## Database — portable, inside the project (no system install, no Docker)
@@ -148,8 +149,14 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     (replaces the old "local services gate lesson start" rule; health indicators move to M5b);
     `npm run conversation:try`. See
     `docs/superpowers/specs/2026-10-04-m5a-text-conversation-design.md`.
-  - M5b (voice): push-to-talk STT with editable transcript, Kokoro sentence-chunked TTS with browser
-    fallback, service health indicators, latency benchmark - next.
+  - **M5b** ✅ - voice for the warm-up: client-side sentence chunking (`src/lib/voice/sentences.ts`) +
+    `POST /api/tts` proxy to Kokoro (`KOKORO_VOICE`/`KOKORO_SPEED`), browser TTS player with
+    one-sentence prefetch, mute (persisted), Replay and fallback to `speechSynthesis` after the first
+    Kokoro failure; Web Speech tap-to-talk whose transcript lands editable in the input and is never
+    auto-sent; `GET /api/health` + Partner/Voice/Mic indicators; dictation through the same player;
+    `npm run voice:bench`. Nothing blocks the lesson. See
+    `docs/superpowers/specs/2026-10-04-m5b-voice-design.md`.
+  - **M5 complete.**
 - M6 Scenarios + wrap-up.
 
 ## Dev guidelines
@@ -159,6 +166,6 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
   `next build` only type-checks app files (not tests). Type bugs hide otherwise.
 - Every commit message ends with:
   `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`
-- Work happens on a feature branch per milestone, never on `main` - currently `feature/m5a-conversation`.
+- Work happens on a feature branch per milestone, never on `main` - currently `feature/m5b-voice`.
   `main` holds finished milestones.
 - `ANTHROPIC_API_KEY` must stay **unset** (or Agent SDK bills pay-per-token instead of the Max credit).
