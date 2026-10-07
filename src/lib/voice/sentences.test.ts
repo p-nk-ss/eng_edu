@@ -85,4 +85,69 @@ describe("createSentenceSplitter", () => {
     expect(s.flush()).toEqual(["Just one thing"]);
     expect(s.flush()).toEqual([]);
   });
+  it("keeps an ellipsis followed by a lower-case word inside the sentence", () => {
+    expect(splitForTts("I was thinking about it for a long time... maybe tomorrow. Then we can go.")).toEqual([
+      "I was thinking about it for a long time... maybe tomorrow.",
+      "Then we can go.",
+    ]);
+    const s = createSentenceSplitter();
+    expect(s.push("I was thinking about it for a long time... ")).toEqual([]);
+    expect(s.push("maybe tomorrow. Then we can go.")).toEqual([
+      "I was thinking about it for a long time... maybe tomorrow.",
+    ]);
+    expect(s.flush()).toEqual(["Then we can go."]);
+  });
+
+  it("splits after an ellipsis followed by a capital letter", () => {
+    expect(splitForTts("I was thinking about it for a long time... Maybe tomorrow works for you.")).toEqual([
+      "I was thinking about it for a long time...",
+      "Maybe tomorrow works for you.",
+    ]);
+  });
+
+  it("caps an unterminated sentence while streaming", () => {
+    const sentence = Array.from({ length: 100 }, (_, i) => `word${i},`).join(" ").replace(/,$/, ".");
+    expect(sentence.length).toBeGreaterThan(600);
+    const s = createSentenceSplitter();
+    const out: string[] = [];
+    let firstBeforeFlush = false;
+    for (let i = 0; i < sentence.length; i += 10) {
+      out.push(...s.push(sentence.slice(i, i + 10)));
+    }
+    firstBeforeFlush = out.length > 0;
+    out.push(...s.flush());
+    expect(firstBeforeFlush).toBe(true);
+    for (const piece of out) expect(piece.length).toBeLessThanOrEqual(MAX_TTS_CHARS);
+    expect(out.join(" ").replace(/\s+/g, " ")).toBe(sentence);
+  });
+
+  it("does not cut inside a surrogate pair on a hard cut", () => {
+    const text = "a".repeat(MAX_TTS_CHARS - 1) + "\u{1F600}" + "b".repeat(20);
+    const out = splitForTts(text);
+    expect(out.join("")).toBe(text);
+    for (const piece of out) expect(piece).not.toMatch(/[\ud800-\udbff]$/);
+  });
+
+  it("handles chunk-edge cases", () => {
+    const a = createSentenceSplitter();
+    expect(a.push("We like fruit, e.g")).toEqual([]);
+    expect(a.push(". apples and pears a lot. Yes indeed.")).toEqual(["We like fruit, e.g. apples and pears a lot."]);
+
+    const b = createSentenceSplitter();
+    expect(b.push("Do you really want to go there?")).toEqual([]);
+    expect(b.push(" Yes I do, let us go now.")).toEqual(["Do you really want to go there?"]);
+
+    const c = createSentenceSplitter();
+    expect(c.push('He shouted "Stop right there!')).toEqual([]);
+    expect(c.push('" Everyone froze.')).toEqual(['He shouted "Stop right there!"']);
+
+    const d = createSentenceSplitter();
+    expect(d.push("I met MR. Smith at the big cafe. He was nice.")).toEqual(["I met MR. Smith at the big cafe."]);
+
+    expect(splitForTts("He was the last comer. She was the first. Then they left together.", { minChars: 5 })).toEqual([
+      "He was the last comer.",
+      "She was the first.",
+      "Then they left together.",
+    ]);
+  });
 });
