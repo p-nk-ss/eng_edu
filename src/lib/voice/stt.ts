@@ -1,6 +1,8 @@
 // Browser speech-input adapter over the Web Speech API. Browser-only module: no server imports.
 
 export const SILENCE_MS = 2000;
+// After stop()/error, how long to wait for the recognition "end" event before finishing ourselves.
+export const GRACE_MS = 1000;
 
 export type SttError = "blocked" | "network" | "failed";
 
@@ -26,6 +28,7 @@ interface RecognitionLike {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
+  abort?(): void;
   onresult: ((e: RecognitionEventLike) => void) | null;
   onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
@@ -57,8 +60,7 @@ export function createWebSpeechInput(
     | undefined;
   const supported = !!win && typeof Ctor === "function";
 
-  let active: { rec: RecognitionLike; finish: () => void; requestStop: (r: "user") => void } | null =
-    null;
+  let active: { stop: () => void } | null = null;
 
   return {
     supported,
@@ -74,60 +76,96 @@ export function createWebSpeechInput(
       rec.interimResults = true;
       rec.continuous = true;
 
-      let finals = "";
+      const finalsByIndex: string[] = [];
       let reason: "silence" | "user" | "service" = "service";
-      let timer: ReturnType<SttWindow["setTimeout"]> | null = null;
+      let stopping = false;
       let done = false;
+      let silenceTimer: ReturnType<SttWindow["setTimeout"]> | null = null;
+      let graceTimer: ReturnType<SttWindow["setTimeout"]> | null = null;
 
-      const clearTimer = () => {
-        if (timer !== null) {
-          win.clearTimeout(timer);
-          timer = null;
+      const clearSilence = () => {
+        if (silenceTimer !== null) {
+          win.clearTimeout(silenceTimer);
+          silenceTimer = null;
         }
       };
-      const armTimer = () => {
-        clearTimer();
-        timer = win.setTimeout(() => {
-          timer = null;
-          reason = "silence";
-          rec.stop();
-        }, SILENCE_MS);
+      const clearGrace = () => {
+        if (graceTimer !== null) {
+          win.clearTimeout(graceTimer);
+          graceTimer = null;
+        }
       };
       const finish = () => {
         if (done) return;
         done = true;
-        clearTimer();
-        if (active?.rec === rec) active = null;
-        h.onFinal(finals);
+        clearSilence();
+        clearGrace();
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        active = null;
+        let text = "";
+        for (const t of finalsByIndex) if (t) text = join(text, t);
+        h.onFinal(text);
         h.onEnd(reason);
+      };
+      const armGrace = () => {
+        if (graceTimer !== null) return;
+        graceTimer = win.setTimeout(() => {
+          graceTimer = null;
+          try {
+            rec.abort?.();
+          } catch {
+            /* ignore */
+          }
+          finish();
+        }, GRACE_MS);
+      };
+      const beginStop = (r: "silence" | "user") => {
+        if (done || stopping) return;
+        stopping = true;
+        reason = r;
+        clearSilence();
+        try {
+          rec.stop();
+        } catch {
+          /* the grace timer finishes the session */
+        }
+        armGrace();
+      };
+      const armSilence = () => {
+        if (done || stopping) return;
+        clearSilence();
+        silenceTimer = win.setTimeout(() => {
+          silenceTimer = null;
+          beginStop("silence");
+        }, SILENCE_MS);
       };
 
       rec.onresult = (e) => {
+        if (done) return;
         let interim = "";
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const r = e.results[i];
           const t = r[0]?.transcript ?? "";
-          if (r.isFinal) finals = join(finals, t);
+          if (r.isFinal) finalsByIndex[i] = t;
           else interim = join(interim, t);
         }
-        h.onInterim(join(finals, interim));
-        armTimer();
+        let text = "";
+        for (const t of finalsByIndex) if (t) text = join(text, t);
+        h.onInterim(join(text, interim));
+        armSilence();
       };
       rec.onerror = (e) => {
+        if (done) return;
         const kind = mapError(e?.error);
         if (kind) h.onError(kind);
+        armGrace();
       };
       rec.onend = finish;
 
-      active = {
-        rec,
-        finish,
-        requestStop: (r) => {
-          if (reason === "service") reason = r;
-          rec.stop();
-        },
-      };
-      armTimer();
+      active = { stop: () => beginStop("user") };
+      armSilence();
       try {
         rec.start();
       } catch {
@@ -136,8 +174,7 @@ export function createWebSpeechInput(
       }
     },
     stop() {
-      if (!active) return;
-      active.requestStop("user");
+      active?.stop();
     },
   };
 }

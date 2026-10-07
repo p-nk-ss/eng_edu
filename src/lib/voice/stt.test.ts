@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SILENCE_MS, createWebSpeechInput, type SpeechHandlers } from "./stt";
+import { GRACE_MS, SILENCE_MS, createWebSpeechInput, type SpeechHandlers } from "./stt";
 
 class FakeRecognition {
   static instances: FakeRecognition[] = [];
@@ -8,6 +8,7 @@ class FakeRecognition {
   continuous = false;
   started = 0;
   stopped = 0;
+  aborted = 0;
   onresult: ((e: unknown) => void) | null = null;
   onerror: ((e: unknown) => void) | null = null;
   onend: (() => void) | null = null;
@@ -19,7 +20,9 @@ class FakeRecognition {
   }
   stop() {
     this.stopped++;
-    this.onend?.();
+  }
+  abort() {
+    this.aborted++;
   }
   // test helpers
   result(items: { t: string; final: boolean }[], resultIndex = 0) {
@@ -34,12 +37,13 @@ class FakeRecognition {
   }
 }
 
+const timers = {
+  setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
+  clearTimeout: (id: number) => clearTimeout(id),
+};
+
 function setup() {
-  const win = {
-    setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
-    clearTimeout: (id: number) => clearTimeout(id),
-    SpeechRecognition: FakeRecognition,
-  } as never;
+  const win = { ...timers, SpeechRecognition: FakeRecognition } as never;
   const input = createWebSpeechInput(win);
   const h = {
     onInterim: vi.fn(),
@@ -105,29 +109,38 @@ describe("createWebSpeechInput", () => {
     rec().result([{ t: "hi", final: true }]);
     vi.advanceTimersByTime(SILENCE_MS - 1);
     expect(rec().stopped).toBe(0);
-    rec().result([{ t: "hi", final: true }, { t: "again", final: true }], 1);
+    rec().result(
+      [
+        { t: "hi", final: true },
+        { t: "again", final: true },
+      ],
+      1,
+    );
     vi.advanceTimersByTime(SILENCE_MS - 1);
     expect(rec().stopped).toBe(0);
     vi.advanceTimersByTime(1);
     expect(rec().stopped).toBe(1);
+    rec().end();
     expect(h.onEnd).toHaveBeenCalledWith("silence");
     expect(h.onFinal).toHaveBeenCalledWith("hi again");
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("silence also ends a session with no speech at all", () => {
-    const { input, h } = setup();
+    const { input, h, rec } = setup();
     input.start(h);
     vi.advanceTimersByTime(SILENCE_MS);
+    rec().end();
     expect(h.onEnd).toHaveBeenCalledWith("silence");
     expect(h.onFinal).toHaveBeenCalledWith("");
   });
 
-  it("user stop ends with reason user and clears the timer", () => {
+  it("user stop ends with reason user and clears timers", () => {
     const { input, h, rec } = setup();
     input.start(h);
     rec().result([{ t: "bye", final: true }]);
     input.stop();
+    rec().end();
     expect(h.onEnd).toHaveBeenCalledWith("user");
     expect(h.onFinal).toHaveBeenCalledWith("bye");
     expect(vi.getTimerCount()).toBe(0);
@@ -141,6 +154,7 @@ describe("createWebSpeechInput", () => {
     expect(FakeRecognition.instances).toHaveLength(1);
     input.stop();
     input.stop();
+    FakeRecognition.instances[0].end();
     expect(h.onEnd).toHaveBeenCalledTimes(1);
   });
 
@@ -182,10 +196,7 @@ describe("createWebSpeechInput", () => {
   });
 
   it("is unsupported without a recognition class and start reports failed", () => {
-    const input = createWebSpeechInput({
-      setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
-      clearTimeout: (id: number) => clearTimeout(id),
-    } as never);
+    const input = createWebSpeechInput(timers as never);
     const onError = vi.fn();
     expect(input.supported).toBe(false);
     expect(() =>
@@ -195,10 +206,154 @@ describe("createWebSpeechInput", () => {
   });
 
   it("is unsupported without any window", () => {
-    expect(createWebSpeechInput(undefined as never).supported).toBe(
-      typeof window !== "undefined" &&
-        !!((window as never as Record<string, unknown>).SpeechRecognition ||
-          (window as never as Record<string, unknown>).webkitSpeechRecognition),
-    );
+    vi.stubGlobal("window", undefined);
+    try {
+      const input = createWebSpeechInput();
+      const onError = vi.fn();
+      expect(input.supported).toBe(false);
+      input.start({ onInterim: vi.fn(), onFinal: vi.fn(), onEnd: vi.fn(), onError });
+      expect(onError).toHaveBeenCalledWith("failed");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("supports the webkit prefix", () => {
+    const input = createWebSpeechInput({
+      ...timers,
+      webkitSpeechRecognition: FakeRecognition,
+    } as never);
+    expect(input.supported).toBe(true);
+  });
+
+  it("start() throwing reports failed, finishes, and allows a new start", () => {
+    const { input, h } = setup();
+    const orig = FakeRecognition.prototype.start;
+    FakeRecognition.prototype.start = () => {
+      throw new Error("boom");
+    };
+    try {
+      input.start(h);
+    } finally {
+      FakeRecognition.prototype.start = orig;
+    }
+    expect(h.onError).toHaveBeenCalledWith("failed");
+    expect(h.onFinal).toHaveBeenCalledTimes(1);
+    expect(h.onEnd).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    input.start(h);
+    expect(FakeRecognition.instances).toHaveLength(2);
+  });
+
+  describe("robustness", () => {
+    it("user stop without onend finishes after the grace period and allows a new start", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().result([{ t: "bye", final: true }]);
+      input.stop();
+      expect(h.onEnd).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(GRACE_MS);
+      expect(rec().aborted).toBe(1);
+      expect(h.onFinal).toHaveBeenCalledTimes(1);
+      expect(h.onFinal).toHaveBeenCalledWith("bye");
+      expect(h.onEnd).toHaveBeenCalledTimes(1);
+      expect(h.onEnd).toHaveBeenCalledWith("user");
+      expect(vi.getTimerCount()).toBe(0);
+      input.start(h);
+      expect(FakeRecognition.instances).toHaveLength(2);
+    });
+
+    it("silence stop without onend finishes after the grace period", () => {
+      const { input, h } = setup();
+      input.start(h);
+      vi.advanceTimersByTime(SILENCE_MS + GRACE_MS);
+      expect(h.onEnd).toHaveBeenCalledTimes(1);
+      expect(h.onEnd).toHaveBeenCalledWith("silence");
+    });
+
+    it("error without onend finishes after the grace period", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().error("network");
+      vi.advanceTimersByTime(GRACE_MS);
+      expect(h.onError).toHaveBeenCalledTimes(1);
+      expect(h.onFinal).toHaveBeenCalledTimes(1);
+      expect(h.onEnd).toHaveBeenCalledWith("service");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("late result or error after finish is ignored and leaves no timer", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      const r = rec();
+      const onresult = r.onresult;
+      const onerror = r.onerror;
+      r.end();
+      expect(r.onresult).toBeNull();
+      expect(r.onerror).toBeNull();
+      expect(r.onend).toBeNull();
+      onresult?.({
+        resultIndex: 0,
+        results: [Object.assign([{ transcript: "x" }], { isFinal: false })],
+      });
+      onerror?.({ error: "network" });
+      expect(h.onInterim).not.toHaveBeenCalled();
+      expect(h.onError).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("first stop reason wins: user stays user past the silence deadline", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      input.stop();
+      vi.advanceTimersByTime(SILENCE_MS - 1);
+      expect(rec().stopped).toBe(1);
+      rec().end();
+      expect(h.onEnd).toHaveBeenCalledWith("user");
+    });
+
+    it("silence then user stop keeps silence", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      vi.advanceTimersByTime(SILENCE_MS);
+      input.stop();
+      rec().end();
+      expect(h.onEnd).toHaveBeenCalledWith("silence");
+      expect(rec().stopped).toBe(1);
+    });
+
+    it("a final result after stop() is included but re-arms nothing", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      input.stop();
+      rec().result([{ t: "last words", final: true }]);
+      expect(vi.getTimerCount()).toBe(1); // only the grace timer
+      rec().end();
+      expect(h.onFinal).toHaveBeenCalledWith("last words");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("re-sent result lists do not duplicate finals", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().result([{ t: "hello there", final: true }]);
+      rec().result(
+        [
+          { t: "hello there", final: true },
+          { t: "friend", final: false },
+        ],
+        0,
+      );
+      expect(h.onInterim).toHaveBeenLastCalledWith("hello there friend");
+      rec().result(
+        [
+          { t: "hello there", final: true },
+          { t: "friend", final: true },
+        ],
+        0,
+      );
+      rec().end();
+      expect(h.onFinal).toHaveBeenCalledWith("hello there friend");
+    });
   });
 });
