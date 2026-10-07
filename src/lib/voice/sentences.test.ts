@@ -6,8 +6,15 @@ describe("createSentenceSplitter", () => {
   it("emits complete sentences as they arrive and the rest on flush", () => {
     const s = createSentenceSplitter();
     expect(s.push("Hello there, my friend. How are")).toEqual(["Hello there, my friend."]);
-    expect(s.push(" you today? Fine")).toEqual(["How are you today?"]);
+    expect(s.push(" you doing today? Fine")).toEqual(["How are you doing today?"]);
     expect(s.flush()).toEqual(["Fine"]);
+  });
+
+  it("holds a piece shorter than 20 chars and joins it with the next", () => {
+    const s = createSentenceSplitter();
+    expect(s.push("Hello there, my friend. How are")).toEqual(["Hello there, my friend."]);
+    expect(s.push(" you today? Fine")).toEqual([]);
+    expect(s.flush()).toEqual(["How are you today? Fine"]);
   });
 
   it("does not split after abbreviations", () => {
