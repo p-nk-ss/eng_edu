@@ -3,7 +3,7 @@
 
 export const MAX_TTS_CHARS = 500;
 
-const DEFAULT_MIN_CHARS = 12;
+const DEFAULT_MIN_CHARS = 20;
 const ABBREVIATIONS = ["mr", "mrs", "ms", "dr", "st", "vs", "etc", "e.g", "i.e"];
 
 export interface SentenceSplitter {
