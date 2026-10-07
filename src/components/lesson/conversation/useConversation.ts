@@ -174,7 +174,8 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
         lost = true;
         received = received.slice(0, -CONNECTION_LOST.length);
       }
-      const reply = received.trimEnd();
+      // a dropped stream may end inside the marker: never store that partial marker
+      const reply = (lost ? stripMarker(received) : received).trimEnd();
       feed(stripMarker(reply)); // a partial marker left by a dropped stream is never spoken
       listenerRef.current?.onReplyEnd();
       setTurns((prev) => (reply ? [...prev, { id: `${id}-reply`, role: "partner", text: reply, turnIndex: prev.length, corrections: null }] : prev));

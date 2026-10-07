@@ -4,7 +4,7 @@ import type { WarmupState, WarmupTurn } from "@/lib/conversation/session";
 import type { TtsPlayer, VoiceMode } from "@/lib/voice/ttsPlayer";
 import type { SpeechHandlers, SpeechInput } from "@/lib/voice/stt";
 import { ConversationPanel } from "./ConversationPanel";
-import type { Health } from "./useVoice";
+import { fetchHealthFromApi, type Health } from "./useVoice";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,7 +23,7 @@ const textStream = (...chunks: string[]) =>
 function manualStream() {
   let ctrl!: ReadableStreamDefaultController<Uint8Array>;
   const res = new Response(new ReadableStream<Uint8Array>({ start(c) { ctrl = c; } }), { status: 200 });
-  return { res, push: (s: string) => ctrl.enqueue(enc.encode(s)), close: () => ctrl.close() };
+  return { res, push: (s: string) => ctrl.enqueue(enc.encode(s)), close: () => ctrl.close(), error: () => ctrl.error(new Error("dropped")) };
 }
 
 const OPENING = "Hi! Let's talk about work. What do you do?";
@@ -347,5 +347,120 @@ describe("ConversationPanel voice", () => {
     unmount();
     expect(f.player.stop).toHaveBeenCalled();
     expect(f.speech.stop).toHaveBeenCalled();
+  });
+
+  it("removes the pagehide listener on unmount", () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn());
+    const { unmount } = render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    unmount();
+    f.player.stop.mockClear();
+    f.speech.stop.mockClear();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(f.player.stop).not.toHaveBeenCalled();
+    expect(f.speech.stop).not.toHaveBeenCalled();
+  });
+
+  it("typing while listening stops the mic and keeps exactly what was typed", () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn());
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(micStart());
+    f.sp("onInterim", "I goed");
+    expect(textarea()).toHaveValue("I goed");
+    type("I went");
+    expect(f.speech.stop).toHaveBeenCalled();
+    expect(micStart()).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByText("Listening...")).not.toBeInTheDocument();
+    f.sp("onInterim", "I goed to");
+    f.sp("onFinal", "I goed to work");
+    f.sp("onEnd", "user");
+    expect(textarea()).toHaveValue("I went");
+  });
+
+  it("a late final after Send does not refill the input", async () => {
+    const f = fakes();
+    const fetchMock = vi.fn().mockResolvedValueOnce(textStream("Nice."));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(micStart());
+    f.sp("onInterim", "hello there");
+    enter();
+    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", text: "hello there" });
+    f.sp("onFinal", "hello there friend");
+    f.sp("onEnd", "user");
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(textarea()).toHaveValue("");
+  });
+
+  it("Replay while listening stops the mic first", () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn());
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(micStart());
+    f.log.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Replay this reply" }));
+    expect(f.log.indexOf("speech.stop")).toBeGreaterThanOrEqual(0);
+    expect(f.log.indexOf("speech.stop")).toBeLessThan(f.log.indexOf(`speakAll:${OPENING}`));
+    expect(micStart()).toHaveAttribute("aria-pressed", "false");
+    f.sp("onFinal", "partner words");
+    expect(textarea()).toHaveValue("");
+  });
+
+  it("a dropped stream never stores or speaks a partial connection-lost marker", async () => {
+    const f = fakes();
+    const s = manualStream();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(s.res));
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    type("Hello");
+    enter();
+    s.push("Sure, let us go there now.\n[conn");
+    expect(await screen.findByText("Sure, let us go there now.")).toBeInTheDocument();
+    s.error();
+    expect(await screen.findByText(/connection was lost/i)).toBeInTheDocument();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    const list = screen.getByRole("list", { name: "Conversation" });
+    expect(list).not.toHaveTextContent("[conn");
+    expect(screen.getByText("Sure, let us go there now.")).toBeInTheDocument();
+    expect(f.enqueued.join(" ")).not.toContain("[");
+  });
+
+  it.each([
+    ["analysed", { status: "ANALYZED", turns: turnsWith(1), review: { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 0 } }],
+    ["skipped", { status: "SKIPPED", turns: turnsWith(1), review: null }],
+    ["unavailable", { status: "UNAVAILABLE", turns: [], review: null }],
+  ] as const)("no voice setup and no health fetch for a %s session", async (_name, initial) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const onDone = vi.fn();
+    render(<ConversationPanel lessonId="L1" initial={initial as WarmupState} onDone={onDone} />);
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchHealthFromApi", () => {
+  it.each([
+    ["non-ok", () => Promise.resolve(json({ partner: "up", tts: "up" }, 500))],
+    ["bad body", () => Promise.resolve(json({ partner: "maybe", tts: "up" }))],
+    ["not json", () => Promise.resolve(new Response("oops", { status: 200 }))],
+    ["throw", () => Promise.reject(new TypeError("network"))],
+  ])("%s -> null", async (_name, impl) => {
+    vi.stubGlobal("fetch", vi.fn(impl));
+    expect(await fetchHealthFromApi()).toBeNull();
+  });
+
+  it("valid body -> the health object", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ partner: "up", tts: "down" })));
+    expect(await fetchHealthFromApi()).toEqual({ partner: "up", tts: "down" });
+  });
+
+  it("the panel shows unknown when the default health check fails", async () => {
+    const f = fakes();
+    const fetchMock = vi.fn().mockResolvedValue(json({}, 500));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={{ player: f.player, speech: f.speech }} />);
+    expect(await screen.findByText("Partner: unknown")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/health");
   });
 });

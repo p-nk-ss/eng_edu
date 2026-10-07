@@ -50,7 +50,8 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   /** Test seam: fake player / speech input / health check. Defaults create the real ones. */
   voice?: VoiceDeps;
 }) {
-  const v = useVoice(voice);
+  // voice only for a conversation that can still be used (not analysed / skipped / unavailable on mount)
+  const v = useVoice(voice, initial.status === null || initial.status === "ACTIVE");
   const c = useConversation(lessonId, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -216,7 +217,10 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
               maxLength={MAX_TURN_CHARS}
               value={c.draft}
               disabled={inputDisabled}
-              onChange={(e) => c.setDraft(e.target.value)}
+              onChange={(e) => {
+                if (v.listening) v.abandonListening(); // typing wins: no later transcript overwrites it
+                c.setDraft(e.target.value);
+              }}
               onKeyDown={onKeyDown}
               placeholder="Type your reply - Enter to send, Shift+Enter for a new line"
               className="min-h-11 flex-1 resize-y rounded-xl border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"

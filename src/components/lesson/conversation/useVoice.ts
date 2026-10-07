@@ -59,7 +59,11 @@ export interface ListenHandlers {
   onFinal(text: string): void;
 }
 
-export function useVoice(deps: VoiceDeps = {}) {
+/**
+ * `enabled` is false when the conversation can no longer be used (analysed / skipped / unavailable
+ * on mount): then nothing is created and /api/health is not fetched.
+ */
+export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const depsRef = useRef(deps); // fixed for the life of the mount
   const playerRef = useRef<TtsPlayer | null>(null);
   const speechRef = useRef<SpeechInput | null>(null);
@@ -76,6 +80,7 @@ export function useVoice(deps: VoiceDeps = {}) {
   const [health, setHealth] = useState<Health | null | undefined>(undefined); // undefined = checking
 
   useEffect(() => {
+    if (!enabled) return;
     const d = depsRef.current;
     const player = d.player ?? createTtsPlayer({ initialMode: "kokoro" });
     const speech = d.speech ?? createWebSpeechInput();
@@ -116,7 +121,7 @@ export function useVoice(deps: VoiceDeps = {}) {
       playerRef.current = null;
       speechRef.current = null;
     };
-  }, []);
+  }, [enabled]);
 
   const feedDelta = useCallback((text: string) => {
     const player = playerRef.current;
@@ -126,13 +131,6 @@ export function useVoice(deps: VoiceDeps = {}) {
   const endReply = useCallback(() => {
     const player = playerRef.current;
     for (const sentence of splitterRef.current.flush()) player?.enqueue(sentence);
-  }, []);
-
-  const replay = useCallback((text: string) => {
-    const player = playerRef.current;
-    if (!player) return;
-    player.stop();
-    player.speakAll(text);
   }, []);
 
   const stopListening = useCallback(() => {
@@ -151,6 +149,12 @@ export function useVoice(deps: VoiceDeps = {}) {
     playerRef.current?.stop();
     splitterRef.current = createSentenceSplitter();
     abandonListening();
+  }, [abandonListening]);
+
+  /** speakAll stops current audio itself; the mic goes off first so the partner is not transcribed. */
+  const replay = useCallback((text: string) => {
+    abandonListening();
+    playerRef.current?.speakAll(text);
   }, [abandonListening]);
 
   const startListening = useCallback((h: ListenHandlers) => {

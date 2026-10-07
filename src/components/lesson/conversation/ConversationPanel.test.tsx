@@ -33,7 +33,7 @@ const quietVoice = (): VoiceDeps => ({
   fetchHealth: () => new Promise(() => {}),
 });
 
-const OPENING ="Hi! Let's talk about work. What do you do?";
+const OPENING = "Hi! Let's talk about work. What do you do?";
 const turnsWith = (learner: number): WarmupTurn[] => {
   const turns: WarmupTurn[] = [{ id: "p0", role: "partner", text: OPENING, turnIndex: 0, corrections: null }];
   for (let i = 1; i <= learner; i++) {
