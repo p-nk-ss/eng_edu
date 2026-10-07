@@ -150,4 +150,38 @@ describe("createSentenceSplitter", () => {
       "Then they left together.",
     ]);
   });
+  it("loses no characters when streamed pieces start with the letter s", () => {
+    const text = Array.from({ length: 250 }, () => "so").join(" ");
+    const s = createSentenceSplitter();
+    const out: string[] = [];
+    for (let i = 0; i < text.length; i += 10) out.push(...s.push(text.slice(i, i + 10)));
+    out.push(...s.flush());
+    expect(out.length).toBeGreaterThan(1);
+    for (const piece of out) expect(piece.length).toBeLessThanOrEqual(MAX_TTS_CHARS);
+    expect(out.join(" ").replace(/\s+/g, " ")).toBe(text);
+    expect(out.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
+  });
+
+  it("loses no characters when one push starts with s and overflows", () => {
+    const text = "saaaaaaaaaa " + "b".repeat(600);
+    const s = createSentenceSplitter();
+    const out = [...s.push(text), ...s.flush()];
+    for (const piece of out) expect(piece.length).toBeLessThanOrEqual(MAX_TTS_CHARS);
+    expect(out.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
+    expect(out[0].startsWith("saaaaaaaaaa")).toBe(true);
+  });
+
+  it("streams whitespace-fallback and hard cuts without loss", () => {
+    const spaced = Array.from({ length: 150 }, (_, i) => `w${i}`).join(" ");
+    const hard = "x".repeat(1300);
+    for (const text of [spaced, hard]) {
+      const s = createSentenceSplitter();
+      const out: string[] = [];
+      for (let i = 0; i < text.length; i += 37) out.push(...s.push(text.slice(i, i + 37)));
+      expect(out.length).toBeGreaterThan(0);
+      out.push(...s.flush());
+      for (const piece of out) expect(piece.length).toBeLessThanOrEqual(MAX_TTS_CHARS);
+      expect(out.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
+    }
+  });
 });

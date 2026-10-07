@@ -97,12 +97,12 @@ export function createSentenceSplitter(opts: { minChars?: number } = {}): Senten
       for (;;) {
         const pending = carry ? `${carry} ${buffer}` : buffer;
         if (pending.trim().length <= MAX_TTS_CHARS) break;
-        const text = pending.replace(/^s+/, "");
+        const text = pending.trimStart();
         const [end, next] = cutPoint(text);
         const piece = text.slice(0, end).trim();
         if (piece) out.push(piece);
         carry = "";
-        buffer = text.slice(next).replace(/^s+/, "");
+        buffer = text.slice(next).trimStart();
       }
       return out;
     },
