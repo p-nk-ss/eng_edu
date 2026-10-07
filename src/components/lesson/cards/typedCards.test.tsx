@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { TtsPlayer, VoiceMode } from "@/lib/voice/ttsPlayer";
 import { toExerciseView, type ViewOf } from "@/lib/lesson/lessonView";
 import { VALID_EXERCISES as E } from "@/lib/lesson/fixtures";
 import { FillBlankCard } from "./FillBlankCard";
@@ -23,28 +24,70 @@ describe("FillBlankCard", () => {
   });
 });
 
+function fakePlayer(mode: VoiceMode = "kokoro") {
+  const listeners = new Set<(m: VoiceMode) => void>();
+  const raw = {
+    mode,
+    muted: false,
+    enqueue: vi.fn(),
+    speakAll: vi.fn(),
+    stop: vi.fn(),
+    setMuted: vi.fn(),
+    onModeChange: (cb: (m: VoiceMode) => void) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    onSpeakingChange: () => () => {},
+  };
+  return {
+    player: raw as unknown as TtsPlayer,
+    setMode: (m: VoiceMode) => {
+      raw.mode = m;
+      listeners.forEach((cb) => cb(m));
+    },
+  };
+}
+
 describe("DictationCard", () => {
-  it("speaks the sentence on Play and emits {text}", () => {
-    const speakSpy = vi.fn();
-    vi.stubGlobal("speechSynthesis", { speak: speakSpy, cancel: vi.fn(), getVoices: () => [] });
-    vi.stubGlobal("SpeechSynthesisUtterance", class { text: string; lang = ""; rate = 1; voice = null; constructor(t: string) { this.text = t; } });
+  const dictation = () => v<ViewOf<"dictation">>("e1", E.DICTATION);
+
+  it("plays the sentence through the player, replays it, and emits {text}", () => {
+    const { player } = fakePlayer();
     const onChange = vi.fn();
-    render(<DictationCard view={v<ViewOf<"dictation">>("e1", E.DICTATION)} disabled={false} result={null} onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: /play/i }));
-    expect(speakSpy).toHaveBeenCalledTimes(1);
-    expect(speakSpy.mock.calls[0][0].text).toBe("I'd like a coffee, please.");
-    expect(speakSpy.mock.calls[0][0].rate).toBe(0.9);
+    render(<DictationCard view={dictation()} disabled={false} result={null} onChange={onChange} player={player} />);
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(player.speakAll).toHaveBeenCalledTimes(1);
+    expect(player.speakAll).toHaveBeenLastCalledWith("I'd like a coffee, please.");
     expect(screen.queryByText("I'd like a coffee, please.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Play again" }));
+    expect(player.speakAll).toHaveBeenCalledTimes(2);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "I'd like a coffee" } });
     expect(onChange).toHaveBeenLastCalledWith({ text: "I'd like a coffee" });
   });
 
-  it("says when audio is unavailable but still accepts typing", () => {
+  it("says when audio is unavailable (player off) but still accepts typing", () => {
+    const { player } = fakePlayer("off");
     const onChange = vi.fn();
-    render(<DictationCard view={v<ViewOf<"dictation">>("e1", E.DICTATION)} disabled={false} result={null} onChange={onChange} />);
+    render(<DictationCard view={dictation()} disabled={false} result={null} onChange={onChange} player={player} />);
     expect(screen.getByText(/audio isn't available/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /play/i })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "x" } });
     expect(onChange).toHaveBeenLastCalledWith({ text: "x" });
+  });
+
+  it("switches to the unavailable message when the player goes off later", () => {
+    const { player, setMode } = fakePlayer();
+    render(<DictationCard view={dictation()} disabled={false} result={null} onChange={vi.fn()} player={player} />);
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+    act(() => setMode("off"));
+    expect(screen.getByText(/audio isn't available/i)).toBeInTheDocument();
+  });
+
+  it("stops the audio on unmount", () => {
+    const { player } = fakePlayer();
+    const { unmount } = render(<DictationCard view={dictation()} disabled={false} result={null} onChange={vi.fn()} player={player} />);
+    unmount();
+    expect(player.stop).toHaveBeenCalled();
   });
 });
 
