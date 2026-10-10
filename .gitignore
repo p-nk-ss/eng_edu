@@ -56,3 +56,4 @@ Thumbs.db
 # Claude Code local tooling (not project deliverables; skills reproducible via skills-lock.json)
 .claude/
 .agents/
+.kokoro/
