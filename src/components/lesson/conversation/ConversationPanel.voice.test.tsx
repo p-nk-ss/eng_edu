@@ -168,7 +168,7 @@ describe("ConversationPanel voice", () => {
     expect(textarea()).toHaveValue("I think maybe yes");
     f.sp("onFinal", "maybe yes I do");
     expect(textarea()).toHaveValue("I think maybe yes I do");
-    f.sp("onEnd", "silence");
+    f.sp("onEnd", "idle");
     expect(micStart()).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByText("Listening...")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -238,7 +238,7 @@ describe("ConversationPanel voice", () => {
     fireEvent.click(micStart());
     f.sp("onError", "blocked");
     f.sp("onFinal", "");
-    f.sp("onEnd", "service");
+    f.sp("onEnd", "error");
     expect(screen.getByText("Microphone blocked - allow it in the browser")).toBeInTheDocument();
     expect(screen.getByText("Mic: blocked")).toBeInTheDocument();
   });
@@ -251,7 +251,7 @@ describe("ConversationPanel voice", () => {
     f.sp("onInterim", "hello wor");
     f.sp("onError", "network");
     f.sp("onFinal", "");
-    f.sp("onEnd", "service");
+    f.sp("onEnd", "error");
     expect(screen.getByText("Speech recognition unavailable (needs internet)")).toBeInTheDocument();
     expect(textarea()).toHaveValue("hello wor");
   });

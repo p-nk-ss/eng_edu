@@ -1,18 +1,24 @@
 // Browser speech-input adapter over the Web Speech API. Browser-only module: no server imports.
 
-// Silence after the learner has started speaking (armed on the first result, reset on each one).
-export const SILENCE_MS = 2000;
-// Before anything is recognised the learner gets a longer window to start talking.
-export const NO_SPEECH_MS = 8000;
+// The mic waits while the learner thinks: no silence auto-stop. Only a safety stop after this long
+// without any result, measured since start or since the last result (reason "idle").
+export const NO_SPEECH_MS = 30000;
 // After stop()/error, how long to wait for the recognition "end" event before finishing ourselves.
 export const GRACE_MS = 1000;
+// Chrome ends continuous sessions on its own; they are restarted transparently, but after this many
+// consecutive restarts without any result in between the session finishes with "service".
+export const MAX_EMPTY_RESTARTS = 3;
 
 export type SttError = "blocked" | "network" | "failed";
 
+/** user = the learner stopped it; idle = no-speech safety stop; service = Chrome kept ending it; error = onError came first. */
+export type SttEndReason = "user" | "idle" | "service" | "error";
+
 export interface SpeechHandlers {
   onInterim(text: string): void;
+  /** Exactly once per start(), with every final recognised across transparent restarts, right before onEnd. */
   onFinal(text: string): void;
-  onEnd(reason: "silence" | "user" | "service"): void;
+  onEnd(reason: SttEndReason): void;
   onError(kind: SttError): void;
 }
 
@@ -84,22 +90,33 @@ export function createWebSpeechInput(
       }
       if (active) return;
 
-      const rec = new Ctor();
-      rec.lang = "en-US";
-      rec.interimResults = true;
-      rec.continuous = true;
-
-      const finalsByIndex: string[] = [];
-      let reason: "silence" | "user" | "service" = "service";
-      let stopping = false;
+      const Recognition = Ctor;
+      // One learner session (start() .. onEnd) may span several recognitions: Chrome ends continuous
+      // recognition on its own and we restart it transparently.
+      let rec: RecognitionLike | null = null;
+      let committed = ""; // finals of the previous recognitions in this learner session
+      let finalsByIndex: string[] = []; // finals of the current recognition (keys restart at 0)
+      let reason: SttEndReason = "service";
+      let stopping = false; // user/idle stop or an error: the next end finishes instead of restarting
       let done = false;
-      let silenceTimer: ReturnType<SttWindow["setTimeout"]> | null = null;
+      let emptyRestarts = 0; // consecutive restarts without any result in between
+      let idleTimer: ReturnType<SttWindow["setTimeout"]> | null = null;
       let graceTimer: ReturnType<SttWindow["setTimeout"]> | null = null;
 
-      const clearSilence = () => {
-        if (silenceTimer !== null) {
-          win.clearTimeout(silenceTimer);
-          silenceTimer = null;
+      const finalsText = () => {
+        let text = committed;
+        for (const t of finalsByIndex) if (t) text = join(text, t);
+        return text;
+      };
+      const detach = (r: RecognitionLike) => {
+        r.onresult = null;
+        r.onerror = null;
+        r.onend = null;
+      };
+      const clearIdle = () => {
+        if (idleTimer !== null) {
+          win.clearTimeout(idleTimer);
+          idleTimer = null;
         }
       };
       const clearGrace = () => {
@@ -111,80 +128,117 @@ export function createWebSpeechInput(
       const finish = () => {
         if (done) return;
         done = true;
-        clearSilence();
+        clearIdle();
         clearGrace();
-        rec.onresult = null;
-        rec.onerror = null;
-        rec.onend = null;
+        if (rec) detach(rec);
         active = null;
-        let text = "";
-        for (const t of finalsByIndex) if (t) text = join(text, t);
-        h.onFinal(text);
+        h.onFinal(finalsText());
         h.onEnd(reason);
+      };
+      const fail = (kind: SttError) => {
+        if (!stopping) reason = "error"; // the first stop reason wins
+        stopping = true;
+        clearIdle();
+        h.onError(kind);
+      };
+      // The current recognition ended (onend, or the grace timer gave up waiting for it).
+      const handleEnd = () => {
+        if (done) return;
+        clearGrace();
+        if (stopping) {
+          finish();
+          return;
+        }
+        if (emptyRestarts >= MAX_EMPTY_RESTARTS) {
+          reason = "service";
+          finish();
+          return;
+        }
+        emptyRestarts++;
+        committed = finalsText();
+        finalsByIndex = [];
+        if (rec) detach(rec);
+        spawn();
       };
       const armGrace = () => {
         if (graceTimer !== null) return;
         graceTimer = win.setTimeout(() => {
           graceTimer = null;
-          try {
-            rec.abort?.();
-          } catch {
-            /* ignore */
+          const r = rec;
+          if (r) {
+            detach(r); // a synchronous onend from abort() must not end/restart twice
+            try {
+              r.abort?.();
+            } catch {
+              /* ignore */
+            }
           }
-          finish();
+          handleEnd();
         }, GRACE_MS);
       };
-      const beginStop = (r: "silence" | "user") => {
+      const beginStop = (r: "user" | "idle") => {
         if (done || stopping) return;
         stopping = true;
         reason = r;
-        clearSilence();
+        clearIdle();
         try {
-          rec.stop();
+          rec?.stop();
         } catch {
           /* the grace timer finishes the session */
         }
         armGrace();
       };
-      const armSilence = (ms: number) => {
+      // Safety stop: NO_SPEECH_MS since start or since the last result, across restarts.
+      const armIdle = () => {
         if (done || stopping) return;
-        clearSilence();
-        silenceTimer = win.setTimeout(() => {
-          silenceTimer = null;
-          beginStop("silence");
-        }, ms);
+        clearIdle();
+        idleTimer = win.setTimeout(() => {
+          idleTimer = null;
+          beginStop("idle");
+        }, NO_SPEECH_MS);
       };
 
-      rec.onresult = (e) => {
-        if (done) return;
-        let interim = "";
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const r = e.results[i];
-          const t = r[0]?.transcript ?? "";
-          if (r.isFinal) finalsByIndex[i] = t;
-          else interim = join(interim, t);
+      function spawn() {
+        const r = new Recognition();
+        rec = r;
+        r.lang = "en-US";
+        r.interimResults = true;
+        r.continuous = true;
+
+        r.onresult = (e) => {
+          if (done || rec !== r) return;
+          emptyRestarts = 0;
+          let interim = "";
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            const res = e.results[i];
+            const t = res[0]?.transcript ?? "";
+            if (res.isFinal) finalsByIndex[i] = t;
+            else interim = join(interim, t);
+          }
+          h.onInterim(join(finalsText(), interim));
+          armIdle();
+        };
+        r.onerror = (e) => {
+          if (done || rec !== r) return;
+          // no-speech is not an error: the end that follows restarts the recognition
+          const kind = mapError(e?.error);
+          if (kind) fail(kind);
+          armGrace();
+        };
+        r.onend = () => {
+          if (rec === r) handleEnd();
+        };
+        try {
+          r.start();
+        } catch {
+          fail("failed");
+          finish();
         }
-        let text = "";
-        for (const t of finalsByIndex) if (t) text = join(text, t);
-        h.onInterim(join(text, interim));
-        armSilence(SILENCE_MS);
-      };
-      rec.onerror = (e) => {
-        if (done) return;
-        const kind = mapError(e?.error);
-        if (kind) h.onError(kind);
-        armGrace();
-      };
-      rec.onend = finish;
+      }
 
       active = { stop: () => beginStop("user") };
-      armSilence(NO_SPEECH_MS); // until the first result; Chrome's own no-speech may end it sooner
-      try {
-        rec.start();
-      } catch {
-        h.onError("failed");
-        finish();
-      }
+      armIdle();
+      spawn();
     },
     stop() {
       active?.stop();
