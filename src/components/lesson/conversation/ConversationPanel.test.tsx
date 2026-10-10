@@ -35,10 +35,10 @@ const quietVoice = (): VoiceDeps => ({
 
 const OPENING = "Hi! Let's talk about work. What do you do?";
 const turnsWith = (learner: number): WarmupTurn[] => {
-  const turns: WarmupTurn[] = [{ id: "p0", role: "partner", text: OPENING, turnIndex: 0, corrections: null }];
+  const turns: WarmupTurn[] = [{ id: "p0", role: "partner", text: OPENING, turnIndex: 0, quickFix: null, corrections: null }];
   for (let i = 1; i <= learner; i++) {
-    turns.push({ id: `l${i}`, role: "learner", text: `Learner message ${i}`, turnIndex: 2 * i - 1, corrections: null });
-    turns.push({ id: `p${i}`, role: "partner", text: `Partner reply ${i}`, turnIndex: 2 * i, corrections: null });
+    turns.push({ id: `l${i}`, role: "learner", text: `Learner message ${i}`, turnIndex: 2 * i - 1, quickFix: null, corrections: null });
+    turns.push({ id: `p${i}`, role: "partner", text: `Partner reply ${i}`, turnIndex: 2 * i, quickFix: null, corrections: null });
   }
   return turns;
 };
@@ -51,10 +51,10 @@ const enter = (shiftKey = false) => fireEvent.keyDown(textarea(), { key: "Enter"
 const analyzedState = (): WarmupState => ({
   status: "ANALYZED",
   turns: [
-    { id: "p0", role: "partner", text: OPENING, turnIndex: 0, corrections: null },
-    { id: "l1", role: "learner", text: "I goed to work.", turnIndex: 1, corrections: [{ turnId: "l1", original: "goed", corrected: "went", explanation: "Irregular past.", category: "grammar", severity: "major", grammarTopicId: null }] },
-    { id: "p1", role: "partner", text: "Nice.", turnIndex: 2, corrections: null },
-    { id: "l2", role: "learner", text: "Yes.", turnIndex: 3, corrections: [] },
+    { id: "p0", role: "partner", text: OPENING, turnIndex: 0, quickFix: null, corrections: null },
+    { id: "l1", role: "learner", text: "I goed to work.", turnIndex: 1, quickFix: null, corrections: [{ turnId: "l1", original: "goed", corrected: "went", explanation: "Irregular past.", category: "grammar", severity: "major", grammarTopicId: null }] },
+    { id: "p1", role: "partner", text: "Nice.", turnIndex: 2, quickFix: null, corrections: null },
+    { id: "l2", role: "learner", text: "Yes.", turnIndex: 3, quickFix: null, corrections: [] },
   ],
   review: { topIssues: ["Irregular past tense"], counts: { minor: 0, moderate: 0, major: 1 }, errorsAdded: 2 },
 });

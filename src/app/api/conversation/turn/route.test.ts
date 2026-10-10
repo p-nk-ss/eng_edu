@@ -70,13 +70,15 @@ describe("POST /api/conversation/turn", () => {
     warn.mockRestore();
   });
 
-  it("200 with the streamed text and the right headers", async () => {
-    vi.mocked(runTurn).mockResolvedValue(streamOf("Hello there"));
+  it("200 with the header line first, then the streamed text, and the right headers", async () => {
+    vi.mocked(runTurn).mockResolvedValue(streamOf('{"fix":null}\nHello there'));
     const res = await POST(req({ lessonId: "l1", text: "hi" }));
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(await res.text()).toBe("Hello there");
+    const body = await res.text();
+    expect(body.split("\n")[0]).toBe('{"fix":null}');
+    expect(body).toBe('{"fix":null}\nHello there');
     expect(runTurn).toHaveBeenCalledWith("l1", "hi");
   });
 

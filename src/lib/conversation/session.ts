@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { prisma } from "../db";
 import type { LessonPlan } from "../lesson/createLesson";
+import type { QuickFix } from "../prompts/quickFix";
 import type { ConversationStatusName } from "./rules";
 
 export type ConversationDb = Pick<PrismaClient, "lesson" | "conversationSession" | "conversationTurn" | "profile" | "grammarTopic" | "vocabItem">;
@@ -40,6 +41,8 @@ export interface WarmupTurn {
   text: string;
   turnIndex: number;
   corrections: unknown;
+  /** M5c quick fix on a learner turn (null when none / partner turns). */
+  quickFix: QuickFix | null;
 }
 
 export interface WarmupState {
@@ -60,9 +63,16 @@ export async function loadTurns(sessionId: string, db: ConversationDb): Promise<
   const rows = await db.conversationTurn.findMany({
     where: { sessionId },
     orderBy: { turnIndex: "asc" },
-    select: { id: true, role: true, text: true, turnIndex: true, corrections: true },
+    select: { id: true, role: true, text: true, turnIndex: true, corrections: true, quickFix: true },
   });
-  return rows.map((r) => ({ id: r.id, role: r.role as WarmupTurn["role"], text: r.text, turnIndex: r.turnIndex, corrections: r.corrections ?? null }));
+  return rows.map((r) => ({
+    id: r.id,
+    role: r.role as WarmupTurn["role"],
+    text: r.text,
+    turnIndex: r.turnIndex,
+    corrections: r.corrections ?? null,
+    quickFix: (r.quickFix as unknown as QuickFix | null) ?? null,
+  }));
 }
 
 /** Current warm-up state of a lesson; `{ status: null, turns: [], review: null }` before it is started. */

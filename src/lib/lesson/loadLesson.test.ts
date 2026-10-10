@@ -205,8 +205,8 @@ describe("loadLessonForPlayer", () => {
   it("returns warmup.available true with the state of the warm-up session", async () => {
     const review = { topIssues: ["Past tense"], counts: { minor: 1, moderate: 0, major: 1 }, errorsAdded: 1 };
     const turns = [
-      { id: "p0", role: "partner", text: "Hi! Tell me about your job.", turnIndex: 0, corrections: null },
-      { id: "l1", role: "learner", text: "I goed to work.", turnIndex: 1, corrections: [{ original: "goed" }] },
+      { id: "p0", role: "partner", text: "Hi! Tell me about your job.", turnIndex: 0, quickFix: null, corrections: null },
+      { id: "l1", role: "learner", text: "I goed to work.", turnIndex: 1, quickFix: null, corrections: [{ original: "goed" }] },
     ];
     const db = fakeDb({
       lesson: {

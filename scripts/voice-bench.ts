@@ -61,7 +61,6 @@ async function main() {
       interests: "IT, QA, gaming",
       theme: "work",
       intro: INTRO,
-      questions: ["What do you usually do first when you start work?", "What is the most interesting part of your job right now?"],
       grammar: { title: "Past Perfect (had done)", description: "an action completed before another past action" },
       vocab: ["deadline", "colleague"],
       wrapUp: false,

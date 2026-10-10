@@ -66,7 +66,7 @@ describe("conversation session", () => {
     const sid = state.sessions[0].id;
     state.turns.push(
       { id: "x2", lessonId: "L1", sessionId: sid, role: "partner", text: "b", turnIndex: 2, corrections: null, createdAt: new Date() },
-      { id: "x1", lessonId: "L1", sessionId: sid, role: "learner", text: "a", turnIndex: 1, corrections: [{ c: 1 }], createdAt: new Date() },
+      { id: "x1", lessonId: "L1", sessionId: sid, role: "learner", text: "a", turnIndex: 1, corrections: [{ c: 1 }], quickFix: { original: "a", corrected: "b", note: "n" }, createdAt: new Date() },
     );
     state.sessions[0].status = "ANALYZED";
     state.sessions[0].review = review;
@@ -74,7 +74,8 @@ describe("conversation session", () => {
     expect(res.status).toBe("ANALYZED");
     expect(res.review).toEqual(review);
     expect(res.turns.map((t) => t.turnIndex)).toEqual([0, 1, 2]);
-    expect(res.turns[1]).toEqual({ id: "x1", role: "learner", text: "a", turnIndex: 1, corrections: [{ c: 1 }] });
+    expect(res.turns[1]).toEqual({ id: "x1", role: "learner", text: "a", turnIndex: 1, corrections: [{ c: 1 }], quickFix: { original: "a", corrected: "b", note: "n" } });
+    expect(res.turns[2].quickFix).toBeNull();
   });
 
   it("setWarmupStatus SKIPPED creates the session if missing and sets endedAt", async () => {

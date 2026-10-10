@@ -115,7 +115,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
     if (!text || busy.current || skipBusy.current) return;
     busy.current = true;
     const id = `local-${++localId.current}`;
-    setTurns((prev) => [...prev, { id, role: "learner", text, turnIndex: prev.length, corrections: null }]);
+    setTurns((prev) => [...prev, { id, role: "learner", text, turnIndex: prev.length, quickFix: null, corrections: null }]);
     setDraft("");
     setStreaming(true);
     setPending("");
@@ -139,7 +139,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
     turnAbort.current = abort;
     const keepPartial = () => {
       const reply = stripMarker(received).trimEnd();
-      if (reply) setTurns((prev) => [...prev, { id: `${id}-reply`, role: "partner", text: reply, turnIndex: prev.length, corrections: null }]);
+      if (reply) setTurns((prev) => [...prev, { id: `${id}-reply`, role: "partner", text: reply, turnIndex: prev.length, quickFix: null, corrections: null }]);
     };
     try {
       const res = await post("/api/conversation/turn", { lessonId, text }, abort.signal);
@@ -178,7 +178,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
       const reply = (lost ? stripMarker(received) : received).trimEnd();
       feed(stripMarker(reply)); // a partial marker left by a dropped stream is never spoken
       listenerRef.current?.onReplyEnd();
-      setTurns((prev) => (reply ? [...prev, { id: `${id}-reply`, role: "partner", text: reply, turnIndex: prev.length, corrections: null }] : prev));
+      setTurns((prev) => (reply ? [...prev, { id: `${id}-reply`, role: "partner", text: reply, turnIndex: prev.length, quickFix: null, corrections: null }] : prev));
       if (lost) setNotice("The connection was lost mid-reply. You can keep talking or finish.");
     } catch {
       // aborted by Skip: not an error; otherwise the request itself failed (network down / dev server

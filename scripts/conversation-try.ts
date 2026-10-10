@@ -127,7 +127,6 @@ async function main() {
         interests: SYNTHETIC.interests,
         theme: SYNTHETIC.theme,
         intro: SYNTHETIC.intro,
-        questions: [...SYNTHETIC.questions],
         grammar: { title: SYNTHETIC.grammarTitle, description: SYNTHETIC.grammarDescription },
         vocab: [...SYNTHETIC.vocab],
         wrapUp: shouldWrapUp(learnerTurns),

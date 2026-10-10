@@ -10,12 +10,12 @@ const finding = (turnId: string, original: string, corrected: string, severity: 
 const analyzed = (): WarmupState => ({
   status: "ANALYZED",
   turns: [
-    { id: "t0", role: "partner", text: "Hi! How was your week?", turnIndex: 0, corrections: null },
-    { id: "t1", role: "learner", text: "I goed to the office every day.", turnIndex: 1, corrections: [finding("t1", "goed", "went", "major")] },
-    { id: "t2", role: "partner", text: "Sounds busy.", turnIndex: 2, corrections: null },
-    { id: "t3", role: "learner", text: "Yes it was very busy week.", turnIndex: 3, corrections: [finding("t3", "very busy week", "a very busy week", "moderate"), finding("t3", "absent words", "present words", "minor")] },
-    { id: "t4", role: "partner", text: "Nice.", turnIndex: 4, corrections: null },
-    { id: "t5", role: "learner", text: "Thanks.", turnIndex: 5, corrections: [] },
+    { id: "t0", role: "partner", text: "Hi! How was your week?", turnIndex: 0, quickFix: null, corrections: null },
+    { id: "t1", role: "learner", text: "I goed to the office every day.", turnIndex: 1, quickFix: null, corrections: [finding("t1", "goed", "went", "major")] },
+    { id: "t2", role: "partner", text: "Sounds busy.", turnIndex: 2, quickFix: null, corrections: null },
+    { id: "t3", role: "learner", text: "Yes it was very busy week.", turnIndex: 3, quickFix: null, corrections: [finding("t3", "very busy week", "a very busy week", "moderate"), finding("t3", "absent words", "present words", "minor")] },
+    { id: "t4", role: "partner", text: "Nice.", turnIndex: 4, quickFix: null, corrections: null },
+    { id: "t5", role: "learner", text: "Thanks.", turnIndex: 5, quickFix: null, corrections: [] },
   ],
   review: { topIssues: ["Irregular past tense", "Articles before adjectives"], counts: { minor: 1, moderate: 1, major: 1 }, errorsAdded: 2 },
 });

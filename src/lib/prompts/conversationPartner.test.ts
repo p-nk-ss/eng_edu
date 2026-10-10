@@ -14,7 +14,6 @@ const input: PartnerInput = {
   interests: "hiking, photography",
   theme: "weekend activities",
   intro: "The learner just got back from a trip.",
-  questions: ["What did you see?", "Was the weather good?"],
   grammar: { title: "past simple", description: "regular and irregular verbs in the past" },
   vocab: ["trail", "scenery"],
   wrapUp: false,
@@ -47,6 +46,20 @@ describe("conversationPartnerPrompt", () => {
     expect(system).toContain("trail");
     expect(system).toContain("scenery");
     expect(system).toContain("B1");
+  });
+
+  it("reacts first as a friendly colleague, asks at most one question, and has no questions list", () => {
+    const system = conversationPartnerPrompt(input).system ?? "";
+    expect(system).toContain("friendly colleague");
+    expect(system).toContain("React first");
+    expect(system).toContain("At most one question");
+    expect(system).toContain("Some replies have no question");
+    expect(system).toContain("Never ask two questions");
+    expect(system).toContain("Stay on the thread");
+    expect(system).toContain("The learner just got back from a trip.");
+    expect(system).toContain("quick fix");
+    expect(system).not.toContain("Ideas you may ask about");
+    expect(system).not.toContain("end with one follow-up question");
   });
 
   it("adds wrap-up instructions only when wrapUp is true", () => {

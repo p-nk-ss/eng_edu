@@ -24,6 +24,7 @@ export interface FakeTurn {
   text: string;
   turnIndex: number;
   corrections: unknown;
+  quickFix?: unknown;
   createdAt: Date;
 }
 export interface FakeLesson {
@@ -108,6 +109,7 @@ export function makeFakeDb(init: Partial<FakeState> = {}): { db: AnalyzeFakeDb; 
       text: data.text!,
       turnIndex: data.turnIndex ?? 0,
       corrections: data.corrections ?? null,
+      quickFix: data.quickFix ?? null,
       createdAt: new Date(),
     };
     state.turns.push(row);

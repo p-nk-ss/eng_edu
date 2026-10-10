@@ -14,12 +14,12 @@ const grade = (exerciseId: string, isCorrect: boolean): GradeResult => ({
 const items: PlayerItem[] = [{ view: toExerciseView("e1", E.MULTIPLE_CHOICE), result: grade("e1", true), section: "written" }];
 const finding = { original: "goed", corrected: "went", explanation: "Irregular past.", category: "general", severity: "major", grammarTopicId: null };
 const turns: WarmupTurn[] = [
-  { id: "p0", role: "partner", text: "Hi!", turnIndex: 0, corrections: null },
-  { id: "l1", role: "learner", text: "I goed.", turnIndex: 1, corrections: [finding, finding] },
-  { id: "p1", role: "partner", text: "Nice.", turnIndex: 2, corrections: null },
-  { id: "l2", role: "learner", text: "Yes.", turnIndex: 3, corrections: [] },
-  { id: "p2", role: "partner", text: "Good.", turnIndex: 4, corrections: null },
-  { id: "l3", role: "learner", text: "I has a dog.", turnIndex: 5, corrections: [finding] },
+  { id: "p0", role: "partner", text: "Hi!", turnIndex: 0, quickFix: null, corrections: null },
+  { id: "l1", role: "learner", text: "I goed.", turnIndex: 1, quickFix: null, corrections: [finding, finding] },
+  { id: "p1", role: "partner", text: "Nice.", turnIndex: 2, quickFix: null, corrections: null },
+  { id: "l2", role: "learner", text: "Yes.", turnIndex: 3, quickFix: null, corrections: [] },
+  { id: "p2", role: "partner", text: "Good.", turnIndex: 4, quickFix: null, corrections: null },
+  { id: "l3", role: "learner", text: "I has a dog.", turnIndex: 5, quickFix: null, corrections: [finding] },
 ];
 const warmup = (available: boolean, state: WarmupState): PlayerLesson["warmup"] => ({ available, theme: "Work & careers", state });
 

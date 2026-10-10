@@ -28,10 +28,10 @@ function manualStream() {
 
 const OPENING = "Hi! Let's talk about work. What do you do?";
 const turnsWith = (learner: number): WarmupTurn[] => {
-  const turns: WarmupTurn[] = [{ id: "p0", role: "partner", text: OPENING, turnIndex: 0, corrections: null }];
+  const turns: WarmupTurn[] = [{ id: "p0", role: "partner", text: OPENING, turnIndex: 0, quickFix: null, corrections: null }];
   for (let i = 1; i <= learner; i++) {
-    turns.push({ id: `l${i}`, role: "learner", text: `Learner message ${i}`, turnIndex: 2 * i - 1, corrections: null });
-    turns.push({ id: `p${i}`, role: "partner", text: `Partner reply ${i}`, turnIndex: 2 * i, corrections: null });
+    turns.push({ id: `l${i}`, role: "learner", text: `Learner message ${i}`, turnIndex: 2 * i - 1, quickFix: null, corrections: null });
+    turns.push({ id: `p${i}`, role: "partner", text: `Partner reply ${i}`, turnIndex: 2 * i, quickFix: null, corrections: null });
   }
   return turns;
 };

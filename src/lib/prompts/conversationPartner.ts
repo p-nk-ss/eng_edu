@@ -8,7 +8,6 @@ export interface PartnerInput {
   interests: string;
   theme: string | null;
   intro: string;
-  questions: string[];
   grammar: { title: string; description: string | null } | null;
   vocab: string[];
   wrapUp: boolean;
@@ -17,8 +16,10 @@ export interface PartnerInput {
 
 function buildSystem(input: PartnerInput): string {
   const themeSentence = input.theme ? ` Theme: ${input.theme}.` : "";
-  const line1 = `You are a friendly English conversation partner for a ${input.level} learner.${themeSentence} Learner interests: ${input.interests}.`;
-  const line2 = `Opening context: ${input.intro}. Ideas you may ask about: ${input.questions.join("; ")}.`;
+  const line1 =
+    `You are a friendly colleague having a relaxed chat in English with a ${input.level} learner - a conversation partner, not an interviewer.` +
+    `${themeSentence} Learner interests: ${input.interests}.`;
+  const line2 = `Opening context: ${input.intro}`;
 
   const grammarPart = input.grammar
     ? input.grammar.description
@@ -30,18 +31,23 @@ function buildSystem(input: PartnerInput): string {
   const lines = [line1, line2];
 
   if (grammarPart && vocabPart) {
-    lines.push(`Gently create chances for the learner to use ${grammarPart} and these words: ${vocabPart}. Use them yourself naturally.`);
+    lines.push(`Gently create chances for the learner to use ${grammarPart} and these words: ${vocabPart}. Use them yourself naturally, never as a drill.`);
   } else if (grammarPart) {
-    lines.push(`Gently create chances for the learner to use ${grammarPart}. Use it yourself naturally.`);
+    lines.push(`Gently create chances for the learner to use ${grammarPart}. Use it yourself naturally, never as a drill.`);
   } else if (vocabPart) {
-    lines.push(`Gently create chances for the learner to use these words: ${vocabPart}. Use them yourself naturally.`);
+    lines.push(`Gently create chances for the learner to use these words: ${vocabPart}. Use them yourself naturally, never as a drill.`);
   }
 
   lines.push(
-    "Rules: reply in 2-4 short sentences in a natural spoken register and end with one follow-up question. Plain text only - no markdown, emojis, lists or stage directions.",
+    "React first to what the learner just said: agree or disagree, give a short opinion, or share a brief example or experience of your own.",
   );
   lines.push(
-    'Never correct the learner, no grammar explanations, no teaching - even if asked; say "We\'ll review everything at the end" and keep talking.',
+    "At most one question per reply. Some replies have no question at all - roughly every third reply, end with a statement that invites the learner to continue instead.",
+  );
+  lines.push("Stay on the thread the learner opened; do not jump to unrelated topics. Never ask two questions.");
+  lines.push("Reply in 2-4 short sentences in a natural spoken register. Plain text only - no markdown, emojis, lists or stage directions.");
+  lines.push(
+    'Never correct the learner, no grammar explanations, no teaching - even if asked (the app shows its own quick fix); say "We\'ll review everything at the end" and keep talking.',
   );
 
   if (input.wrapUp) {

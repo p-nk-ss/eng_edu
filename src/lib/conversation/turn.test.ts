@@ -2,16 +2,19 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../db", () => ({ prisma: {} }));
-vi.mock("@/lib/llm", () => ({ stream: vi.fn() }));
+vi.mock("@/lib/llm", () => ({ stream: vi.fn(), complete: vi.fn(async () => "{\"fix\":null}") }));
 
 import type { CompleteArgs } from "../llm/types";
 import { makeFakeDb, type FakeState } from "./fakeConversationDb";
 import { MAX_TURN_CHARS } from "./rules";
 import { LessonNotFoundError, PartnerUnavailableError, startWarmup, TurnRejectedError } from "./session";
 import { __resetInFlight, runTurn } from "./turn";
+import { checkTurn } from "./quickFix";
+import type { QuickFix } from "../prompts/quickFix";
 
 const INTRO = "Hi! Let us talk about your working day and what you enjoy about it.";
 const WRAP = "This is the last reply";
+const H = '{"fix":null}\n';
 const lesson = {
   id: "L1",
   theme: "work",
@@ -129,7 +132,7 @@ describe("runTurn - streaming", () => {
       { role: "partner", text: INTRO, turnIndex: 0 },
       { role: "learner", text: "I work as a nurse.", turnIndex: 1 },
     ]);
-    expect(await readAll(s)).toBe("Oh nice, tell me more!");
+    expect(await readAll(s)).toBe(H + "Oh nice, tell me more!");
     const turns = state.turns.sort((a, b) => a.turnIndex - b.turnIndex);
     expect(turns.map((t) => [t.role, t.text, t.turnIndex])).toEqual([
       ["partner", INTRO, 0],
@@ -148,7 +151,7 @@ describe("runTurn - streaming", () => {
     expect(a.system).toContain("hiking, films");
     expect(a.system).toContain("Present Perfect (Past with present result.)");
     expect(a.system).toContain("deadline, colleague");
-    expect(a.system).toContain("Who do you work with?");
+    expect(a.system).not.toContain("Who do you work with?"); // M5c: no questions list
     expect(a.system).not.toContain(WRAP);
   });
 
@@ -188,7 +191,7 @@ describe("runTurn - streaming", () => {
     state.sessions[0].status = "UNAVAILABLE";
     const s = await runTurn("L1", "hello", { db, stream: gen(["Hi", " there"]) });
     state.sessions[0].status = "SKIPPED";
-    expect(await readAll(s)).toBe("Hi there");
+    expect(await readAll(s)).toBe(H + "Hi there");
     expect(state.sessions[0].status).toBe("SKIPPED");
   });
 
@@ -203,7 +206,7 @@ describe("runTurn - streaming", () => {
     expect(stream).not.toHaveBeenCalled();
     expect(state.turns.filter((t) => t.role === "learner")).toHaveLength(0);
     (db.profile as { findFirst: unknown }).findFirst = realFindFirst;
-    expect(await readAll(await runTurn("L1", "again", { db, stream: gen(["ok"]) }))).toBe("ok");
+    expect(await readAll(await runTurn("L1", "again", { db, stream: gen(["ok"]) }))).toBe(H + "ok");
   });
 
   it("early failure when the provider throws synchronously is also PartnerUnavailableError", async () => {
@@ -218,7 +221,7 @@ describe("runTurn - streaming", () => {
   it("failure after one delta ends the stream with the marker and keeps the partial text (no marker) as the partner turn", async () => {
     const { db, state } = await setup();
     const s = await runTurn("L1", "hello", { db, stream: gen(["Partial reply", " more"], 1) });
-    expect(await readAll(s)).toBe("Partial reply\n[connection lost]");
+    expect(await readAll(s)).toBe(H + "Partial reply\n[connection lost]");
     const partner = state.turns.filter((t) => t.role === "partner" && t.turnIndex === 2);
     expect(partner).toHaveLength(1);
     expect(partner[0].text).toBe("Partial reply");
@@ -232,9 +235,9 @@ describe("runTurn - streaming", () => {
     expect(err).toBeInstanceOf(TurnRejectedError);
     expect(err.reason).toBe("busy");
     expect(state.turns.filter((t) => t.role === "learner")).toHaveLength(1);
-    expect(await readAll(first)).toBe("ab");
+    expect(await readAll(first)).toBe(H + "ab");
     const second = await runTurn("L1", "two", { db, stream: gen(["c"]) });
-    expect(await readAll(second)).toBe("c");
+    expect(await readAll(second)).toBe(H + "c");
     expect(state.turns.sort((a, b) => a.turnIndex - b.turnIndex).map((t) => t.text)).toEqual([INTRO, "one", "ab", "two", "c"]);
   });
 
@@ -244,7 +247,7 @@ describe("runTurn - streaming", () => {
     const s = await runTurn("L1", "two", { db, stream: gen(["a", "b", "c"]) });
     await s.cancel();
     const again = await runTurn("L1", "three", { db, stream: gen(["ok"]) });
-    expect(await readAll(again)).toBe("ok");
+    expect(await readAll(again)).toBe(H + "ok");
   });
 
   it("releases the guard when the turn is rejected", async () => {
@@ -252,7 +255,7 @@ describe("runTurn - streaming", () => {
     state.sessions[0].status = "SKIPPED";
     await runTurn("L1", "one", { db, stream: gen(["a"]) }).catch(() => undefined);
     state.sessions[0].status = "ACTIVE";
-    expect(await readAll(await runTurn("L1", "two", { db, stream: gen(["a"]) }))).toBe("a");
+    expect(await readAll(await runTurn("L1", "two", { db, stream: gen(["a"]) }))).toBe(H + "a");
   });
 
   it("an UNAVAILABLE session becomes ACTIVE again on a successful turn", async () => {
@@ -260,5 +263,126 @@ describe("runTurn - streaming", () => {
     state.sessions[0].status = "UNAVAILABLE";
     await readAll(await runTurn("L1", "hello", { db, stream: gen(["hi"]) }));
     expect(state.sessions[0].status).toBe("ACTIVE");
+  });
+});
+
+const FIX: QuickFix = { original: "I work as nurse", corrected: "I work as a nurse", note: "Use 'a' before a job." };
+
+/** Async iterable over chunks whose iterator records return() calls (generation cancelled). */
+function trackedStream(chunks: string[]) {
+  const returned = vi.fn();
+  const make = () => {
+    let i = 0;
+    const it: AsyncIterator<string> = {
+      next: async () => (i < chunks.length ? { done: false, value: chunks[i++] } : { done: true, value: undefined }),
+      return: async () => {
+        returned();
+        i = chunks.length;
+        return { done: true, value: undefined };
+      },
+    };
+    return { [Symbol.asyncIterator]: () => it };
+  };
+  return { stream: make, returned };
+}
+
+describe("runTurn - quick fix header", () => {
+  it("persists the learner turn, then checks it, then starts the partner; header first; fix stored on the learner turn", async () => {
+    const { db, state } = await setup();
+    const order: string[] = [];
+    const check = vi.fn(async (text: string, ctx: { level: string; grammarFocus: string | null }) => {
+      order.push(`check:${state.turns.some((t) => t.role === "learner" && t.text === text)}`);
+      void ctx;
+      return FIX;
+    });
+    const stream = () => {
+      order.push(`stream:${JSON.stringify(state.turns.find((t) => t.role === "learner")?.quickFix)}`);
+      return gen(["Oh", " nice."])();
+    };
+    const s = await runTurn("L1", " I work as nurse ", { db, stream, check });
+    expect(check).toHaveBeenCalledWith("I work as nurse", { level: "B1", grammarFocus: "Present Perfect" });
+    expect(order).toEqual(["check:true", `stream:${JSON.stringify(FIX)}`]);
+    const body = await readAll(s);
+    const nl = body.indexOf("\n");
+    expect(JSON.parse(body.slice(0, nl))).toEqual({ fix: FIX });
+    expect(body.slice(nl + 1)).toBe("Oh nice.");
+    expect(state.turns.find((t) => t.role === "learner")?.quickFix).toEqual(FIX);
+    expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("Oh nice.");
+  });
+
+  it("a failing or timed-out check sends {fix:null} and the partner text is unaffected", async () => {
+    const checks = [
+      async () => {
+        throw new Error("boom");
+      },
+      (text: string, ctx: { level: string; grammarFocus: string | null }) =>
+        checkTurn(text, ctx, { complete: () => new Promise<string>(() => {}), timeoutMs: 5 }),
+      async () => null,
+    ];
+    for (const check of checks) {
+      __resetInFlight();
+      const { db, state } = await setup();
+      expect(await readAll(await runTurn("L1", "hello", { db, stream: gen(["Hi", " there."]), check }))).toBe(H + "Hi there.");
+      expect(state.turns.find((t) => t.role === "learner")?.quickFix ?? null).toBeNull();
+      expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("Hi there.");
+    }
+  });
+
+  it("the turn is busy while the check runs", async () => {
+    const { db } = await setup();
+    let release: (v: QuickFix | null) => void = () => {};
+    const check = () => new Promise<QuickFix | null>((r) => (release = r));
+    const pending = runTurn("L1", "one", { db, stream: gen(["a"]), check });
+    await new Promise((r) => setTimeout(r, 0));
+    const err = await runTurn("L1", "two", { db, stream: gen(["x"]) }).catch((e) => e);
+    expect(err).toBeInstanceOf(TurnRejectedError);
+    expect(err.reason).toBe("busy");
+    release(null);
+    expect(await readAll(await pending)).toBe(H + "a");
+  });
+
+  it("early partner failure removes the learner turn with its quick fix; nothing is streamed", async () => {
+    const { db, state } = await setup();
+    const err = await runTurn("L1", "hello", { db, stream: gen([], 0), check: async () => FIX }).catch((e) => e);
+    expect(err).toBeInstanceOf(PartnerUnavailableError);
+    expect(state.turns.filter((t) => t.role === "learner")).toHaveLength(0);
+    expect(state.log).toEqual(["turn.create:learner", "turn.update", "turn.delete", "session.updateMany:UNAVAILABLE:1"]);
+  });
+});
+
+describe("runTurn - one-question guard", () => {
+  it("drops text after the first question, cancels generation, and stores exactly the streamed text", async () => {
+    const { db, state } = await setup();
+    const { stream, returned } = trackedStream(["Nice! I love hiking too. Do you go", " often? And where", " do you go?"]);
+    const s = await runTurn("L1", "hello", { db, stream, check: async () => null });
+    const body = await readAll(s);
+    expect(body).toBe(H + "Nice! I love hiking too. Do you go often?");
+    expect(returned).toHaveBeenCalledTimes(1);
+    expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("Nice! I love hiking too. Do you go often?");
+  });
+
+  it("the first delta also passes the guard", async () => {
+    const { db, state } = await setup();
+    const { stream, returned } = trackedStream(["Really? Why? Tell me.", " More"]);
+    const body = await readAll(await runTurn("L1", "hello", { db, stream, check: async () => null }));
+    expect(body).toBe(H + "Really?");
+    expect(returned).toHaveBeenCalledTimes(1);
+    expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("Really?");
+  });
+
+  it("a trailing question at the end of the stream is kept (flushed)", async () => {
+    const { db, state } = await setup();
+    const { stream, returned } = trackedStream(["That sounds fun. How was", " it?"]);
+    const body = await readAll(await runTurn("L1", "hello", { db, stream, check: async () => null }));
+    expect(body).toBe(H + "That sounds fun. How was it?");
+    expect(returned).not.toHaveBeenCalled();
+    expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("That sounds fun. How was it?");
+  });
+
+  it("a held question mark before a connection loss is streamed before the marker and stored", async () => {
+    const { db, state } = await setup();
+    const body = await readAll(await runTurn("L1", "hello", { db, stream: gen(["How are you?", " x"], 1), check: async () => null }));
+    expect(body).toBe(H + "How are you?\n[connection lost]");
+    expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("How are you?");
   });
 });

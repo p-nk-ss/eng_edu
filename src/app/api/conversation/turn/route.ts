@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({ lessonId: z.string().min(1), text: z.string() });
 
-/** One learner turn; streams the partner's reply as text/plain deltas. */
+/** One learner turn; streams a JSON header line (`{"fix":...}`) then the partner reply as text/plain deltas. */
 export async function POST(req: Request): Promise<Response> {
   let body: z.infer<typeof bodySchema>;
   try {

@@ -3,6 +3,9 @@ import type { LessonPlan } from "../lesson/createLesson";
 import { stream as llmStream } from "@/lib/llm";
 import type { CompleteArgs } from "../llm/types";
 import { conversationPartnerPrompt } from "../prompts/conversationPartner";
+import type { QuickFix } from "../prompts/quickFix";
+import { createOneQuestionGuard } from "./oneQuestion";
+import { checkTurn } from "./quickFix";
 import { canSend, CONNECTION_LOST_MARKER, learnerTurnCount, MAX_TURN_CHARS, shouldWrapUp, type ConversationStatusName } from "./rules";
 import {
   defaultDb,
@@ -17,6 +20,8 @@ import {
 export interface TurnDeps {
   db?: ConversationDb;
   stream?: (args: CompleteArgs) => AsyncIterable<string>;
+  /** Quick-fix check of the learner text (default: checkTurn, local model, 4 s timeout). */
+  check?: (text: string, ctx: { level: string; grammarFocus: string | null }) => Promise<QuickFix | null>;
 }
 
 /** Single-flight guard: lessons with a turn in progress (from validation until the stream finishes). */
@@ -28,14 +33,17 @@ export function __resetInFlight(): void {
 }
 
 /**
- * One learner turn of the warm-up conversation. Persists the learner turn, then streams the partner
- * reply (UTF-8 text deltas) and persists it when the stream ends.
+ * One learner turn of the warm-up conversation. Persists the learner turn, runs the quick-fix check
+ * (stored on the learner turn), then streams `JSON.stringify({ fix }) + "\n"` followed by the partner
+ * reply (UTF-8 text deltas passed through the one-question guard) and persists the guarded reply when
+ * the stream ends (stored text == streamed text, minus header and any connection-lost marker).
  * Throws TurnRejectedError (invalid/busy/closed/limit), LessonNotFoundError, or PartnerUnavailableError
  * when the provider fails before its first delta (the learner turn is then removed).
  */
 export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {}): Promise<ReadableStream<Uint8Array>> {
   const db = deps.db ?? defaultDb();
   const provider = deps.stream ?? ((args: CompleteArgs) => llmStream("conversation", args));
+  const check = deps.check ?? ((t: string, ctx: { level: string; grammarFocus: string | null }) => checkTurn(t, ctx));
 
   const learnerText = text.trim();
   if (!learnerText || learnerText.length > MAX_TURN_CHARS) throw new TurnRejectedError("invalid");
@@ -55,11 +63,8 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
 
     // Prompt context first: a DB error here must not leave an orphaned learner row.
     const history = [...turns.map((t) => ({ role: t.role, text: t.text })), { role: "learner" as const, text: learnerText }];
-    const args = conversationPartnerPrompt({
-      ...(await promptContext(lesson.theme, lesson.plan, db)),
-      wrapUp: shouldWrapUp(learnerTurnCount(history)),
-      history,
-    });
+    const ctx = await promptContext(lesson.theme, lesson.plan, db);
+    const args = conversationPartnerPrompt({ ...ctx, wrapUp: shouldWrapUp(learnerTurnCount(history)), history });
 
     const nextIndex = (turns.length ? turns[turns.length - 1].turnIndex : -1) + 1;
     const learner = await db.conversationTurn.create({
@@ -67,7 +72,16 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
       select: { id: true },
     });
 
-    // Pull the first delta before answering, so an unreachable partner is a clean error.
+    // Quick fix (best effort, bounded by its own timeout): never fails the turn.
+    let fix: QuickFix | null = null;
+    try {
+      fix = await check(learnerText, { level: ctx.level, grammarFocus: ctx.grammar?.title ?? null });
+      if (fix) await db.conversationTurn.update({ where: { id: learner.id }, data: { quickFix: { ...fix } } });
+    } catch {
+      fix = null;
+    }
+
+    // Pull the first delta before answering, so an unreachable partner is a clean error (no header sent).
     let iterator: AsyncIterator<string>;
     let first: IteratorResult<string>;
     try {
@@ -81,6 +95,8 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
     }
 
     const encoder = new TextEncoder();
+    const guard = createOneQuestionGuard();
+    let header: string | null = JSON.stringify({ fix }) + "\n";
     let pending: string | null = first.value;
     let reply = "";
     let finished = false;
@@ -91,10 +107,20 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
       if (status !== "ACTIVE") await setOpenStatus(db, session.id, "ACTIVE");
     };
 
+    const emit = (controller: ReadableStreamDefaultController<Uint8Array>, text: string) => {
+      if (!text) return;
+      reply += text;
+      controller.enqueue(encoder.encode(text));
+    };
+
     const result = new ReadableStream<Uint8Array>({
       async pull(controller) {
         if (finished) return;
         try {
+          if (header !== null) {
+            controller.enqueue(encoder.encode(header));
+            header = null;
+          }
           let chunk: string;
           if (pending !== null) {
             chunk = pending;
@@ -106,6 +132,7 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
             } catch {
               if (finished) return;
               finished = true;
+              emit(controller, guard.flush());
               controller.enqueue(encoder.encode(CONNECTION_LOST_MARKER));
               await persistReply();
               controller.close();
@@ -114,14 +141,26 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
             if (finished) return;
             if (next.done) {
               finished = true;
+              emit(controller, guard.flush());
               await persistReply();
               controller.close();
               return;
             }
             chunk = next.value;
           }
-          reply += chunk;
-          controller.enqueue(encoder.encode(chunk));
+          const out = guard.push(chunk);
+          emit(controller, out.text);
+          if (out.done) {
+            // Second question started: drop the rest and cancel the generation.
+            finished = true;
+            try {
+              await iterator.return?.();
+            } catch {
+              // cancellation is best effort
+            }
+            await persistReply();
+            controller.close();
+          }
         } catch (e) {
           finished = true;
           controller.error(e);
@@ -175,7 +214,6 @@ async function promptContext(theme: string | null, rawPlan: unknown, db: Convers
     interests: profile?.interests ?? "",
     theme: THEMES.find((t) => t.key === theme)?.label ?? null,
     intro: warmup?.intro ?? "",
-    questions: warmup?.questions ?? [],
     grammar: topic ? { title: topic.title ?? topic.name, description: topic.description ?? null } : null,
     vocab: vocabIds.flatMap((id) => (headwordById.has(id) ? [headwordById.get(id)!] : [])),
   };
