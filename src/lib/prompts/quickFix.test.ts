@@ -43,6 +43,13 @@ describe("quickFixPrompt", () => {
     expect(a.maxTokens).toBe(120);
     expect(a.messages[0].content.trimEnd().endsWith("/no_think")).toBe(true);
   });
+  it("has a concrete example, an unsure rule and a speech-recognition note", () => {
+    const sys = quickFixPrompt({ level: "B1", text: "x", grammarFocus: null }).system ?? "";
+    expect(sys).toContain('{"fix":{"original":"I goed","corrected":"I went","note":"Past simple of go is went"}}');
+    expect(sys).not.toContain('"..."');
+    expect(sys).toContain('If you are not sure it is a mistake, return {"fix":null}.');
+    expect(sys).toContain("speech recognition");
+  });
   it("mentions the grammar focus only when given", () => {
     expect(quickFixPrompt({ level: "B1", text: "x", grammarFocus: "Present perfect" }).system).toContain("Present perfect");
     expect(quickFixPrompt({ level: "B1", text: "x", grammarFocus: null }).system).not.toMatch(/undefined|focus/i);

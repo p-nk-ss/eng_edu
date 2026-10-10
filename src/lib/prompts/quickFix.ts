@@ -40,7 +40,9 @@ function buildSystem(input: QuickFixInput): string {
   ];
   if (input.grammarFocus) lines.push(`Today's grammar focus is: ${input.grammarFocus}. Prefer a mistake related to it when there are several.`);
   lines.push(
-    'Return ONLY strict JSON: {"fix":{"original":"...","corrected":"...","note":"..."}} or {"fix":null} when the sentence is fine. No prose, no markdown fences.',
+    "The text often comes from speech recognition, so missing punctuation and capital letters are expected and are never a mistake.",
+    'If you are not sure it is a mistake, return {"fix":null}.',
+    'Return ONLY strict JSON, for example {"fix":{"original":"I goed","corrected":"I went","note":"Past simple of go is went"}}, or {"fix":null} when the sentence is fine. No prose, no markdown fences.',
   );
   return lines.join("\n");
 }
