@@ -156,6 +156,10 @@ fail at capture time. A local **faster-whisper** service is the planned post-MVP
 
 Use **Chrome** on the desktop for STT support.
 
+Speech input on a **phone** needs HTTPS or a localhost origin (e.g. Chrome remote port-forwarding to
+`localhost:3000`); over plain `http://<pc-ip>:3000` the mic is disabled with "Voice input needs HTTPS
+or localhost". Typing and the Kokoro voice still work over plain http.
+
 ---
 
 ## 3. Environment variables
@@ -180,6 +184,8 @@ npm run dev            # http://localhost:3000
 # or, to reach it from a phone on the same Wi-Fi:
 npm run build; npm run start -- -H 0.0.0.0
 ```
+Speech input on a phone needs HTTPS or a localhost origin (e.g. Chrome remote port-forwarding); typing
+and the Kokoro voice still work over plain http (see section 2a).
 
 ---
 

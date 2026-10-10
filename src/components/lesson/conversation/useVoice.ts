@@ -14,7 +14,14 @@ export interface Health {
   partner: ServiceStatus;
   tts: ServiceStatus;
 }
-export type SttState = "ready" | "unsupported" | "blocked" | "network" | "failed";
+export type SttState = "ready" | "unsupported" | "insecure" | "blocked" | "network" | "failed";
+
+/** The mic can never work on this page (no Web Speech API, or not a secure context). */
+export const sttUnavailable = (s: SttState) => s === "unsupported" || s === "insecure";
+
+function unsupportedState(speech: SpeechInput): SttState {
+  return speech.unsupportedReason === "insecure" ? "insecure" : "unsupported";
+}
 
 export interface VoiceDeps {
   player?: TtsPlayer;
@@ -76,7 +83,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const mutedRef = useRef(false);
   const [speaking, setSpeaking] = useState(false);
   const [listening, setListening] = useState(false);
-  const [sttState, setSttState] = useState<SttState>(deps.speech && !deps.speech.supported ? "unsupported" : "ready");
+  const [sttState, setSttState] = useState<SttState>(deps.speech && !deps.speech.supported ? unsupportedState(deps.speech) : "ready");
   const [health, setHealth] = useState<Health | null | undefined>(undefined); // undefined = checking
 
   useEffect(() => {
@@ -87,7 +94,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     playerRef.current = player;
     speechRef.current = speech;
     setMode(player.mode);
-    if (!speech.supported) setSttState("unsupported");
+    if (!speech.supported) setSttState(unsupportedState(speech));
     const storedMuted = readMuted();
     player.setMuted(storedMuted);
     mutedRef.current = storedMuted;

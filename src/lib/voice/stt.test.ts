@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GRACE_MS, SILENCE_MS, createWebSpeechInput, type SpeechHandlers } from "./stt";
+import { GRACE_MS, NO_SPEECH_MS, SILENCE_MS, createWebSpeechInput, type SpeechHandlers } from "./stt";
 
 class FakeRecognition {
   static instances: FakeRecognition[] = [];
@@ -126,13 +126,32 @@ describe("createWebSpeechInput", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("silence also ends a session with no speech at all", () => {
+  it("silence also ends a session with no speech at all, after the longer no-speech window", () => {
     const { input, h, rec } = setup();
     input.start(h);
-    vi.advanceTimersByTime(SILENCE_MS);
+    vi.advanceTimersByTime(NO_SPEECH_MS - 1);
+    expect(rec().stopped).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(rec().stopped).toBe(1);
     rec().end();
     expect(h.onEnd).toHaveBeenCalledWith("silence");
     expect(h.onFinal).toHaveBeenCalledWith("");
+  });
+
+  it("no result for 3 s after start is still listening; the first result then 2 s of silence stops", () => {
+    const { input, h, rec } = setup();
+    input.start(h);
+    vi.advanceTimersByTime(3000);
+    expect(rec().stopped).toBe(0);
+    expect(h.onEnd).not.toHaveBeenCalled();
+    rec().result([{ t: "well", final: false }]);
+    vi.advanceTimersByTime(SILENCE_MS - 1);
+    expect(rec().stopped).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(rec().stopped).toBe(1);
+    rec().end();
+    expect(h.onEnd).toHaveBeenCalledWith("silence");
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("user stop ends with reason user and clears timers", () => {
@@ -218,6 +237,28 @@ describe("createWebSpeechInput", () => {
     }
   });
 
+  it("reports the reason missing without a recognition class", () => {
+    const input = createWebSpeechInput(timers as never);
+    expect(input.supported).toBe(false);
+    expect(input.unsupportedReason).toBe("missing");
+  });
+
+  it("is unsupported in an insecure context even with a recognition class, reason insecure", () => {
+    const input = createWebSpeechInput({ ...timers, isSecureContext: false, SpeechRecognition: FakeRecognition } as never);
+    expect(input.supported).toBe(false);
+    expect(input.unsupportedReason).toBe("insecure");
+    const onError = vi.fn();
+    input.start({ onInterim: vi.fn(), onFinal: vi.fn(), onEnd: vi.fn(), onError });
+    expect(onError).toHaveBeenCalledWith("failed");
+    expect(FakeRecognition.instances).toHaveLength(0);
+  });
+
+  it("a secure context with a recognition class is supported, no reason", () => {
+    const input = createWebSpeechInput({ ...timers, isSecureContext: true, SpeechRecognition: FakeRecognition } as never);
+    expect(input.supported).toBe(true);
+    expect(input.unsupportedReason).toBeUndefined();
+  });
+
   it("supports the webkit prefix", () => {
     const input = createWebSpeechInput({
       ...timers,
@@ -266,7 +307,7 @@ describe("createWebSpeechInput", () => {
     it("silence stop without onend finishes after the grace period", () => {
       const { input, h } = setup();
       input.start(h);
-      vi.advanceTimersByTime(SILENCE_MS + GRACE_MS);
+      vi.advanceTimersByTime(NO_SPEECH_MS + GRACE_MS);
       expect(h.onEnd).toHaveBeenCalledTimes(1);
       expect(h.onEnd).toHaveBeenCalledWith("silence");
     });
@@ -315,7 +356,7 @@ describe("createWebSpeechInput", () => {
     it("silence then user stop keeps silence", () => {
       const { input, h, rec } = setup();
       input.start(h);
-      vi.advanceTimersByTime(SILENCE_MS);
+      vi.advanceTimersByTime(NO_SPEECH_MS);
       input.stop();
       rec().end();
       expect(h.onEnd).toHaveBeenCalledWith("silence");

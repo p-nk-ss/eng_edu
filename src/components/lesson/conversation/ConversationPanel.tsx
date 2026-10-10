@@ -6,7 +6,7 @@ import type { WarmupState } from "@/lib/conversation/session";
 import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS } from "@/lib/conversation/rules";
 import { ConversationReview } from "./ConversationReview";
 import { useConversation } from "./useConversation";
-import { useVoice, type VoiceDeps } from "./useVoice";
+import { sttUnavailable, useVoice, type VoiceDeps } from "./useVoice";
 import { MicButton, MicHint, ServiceIndicators, SoundToggle } from "./VoiceControls";
 
 const SECONDARY_BTN =
@@ -209,7 +209,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
       ) : (
         <div className="flex flex-col gap-2">
           <div className="flex items-end gap-2">
-            <MicButton listening={v.listening} disabled={v.sttState === "unsupported" || (!v.listening && inputDisabled)} onClick={toggleMic} />
+            <MicButton listening={v.listening} disabled={sttUnavailable(v.sttState) || (!v.listening && inputDisabled)} onClick={toggleMic} />
             <textarea
               ref={inputRef}
               aria-label="Your message"

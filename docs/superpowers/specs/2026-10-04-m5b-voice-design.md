@@ -67,19 +67,24 @@ speechSynthesis, revokes object URLs), `setMuted(boolean)` (muted = enqueue is a
 plays, sentence N+1's audio is already being fetched (at most one prefetch). The first Kokoro failure
 (503 / network / audio error) switches `mode` to `"browser"` for the rest of the page's life and
 replays the failed sentence with `speechSynthesis` (en-US voice preferred, rate 0.95); if
-speechSynthesis is missing, `mode` becomes `"off"` (text only). Initial mode comes from the health
-check (`tts: "down"` -> start in browser mode).
+speechSynthesis is missing, `mode` becomes `"off"` (text only). The player always starts in
+`"kokoro"` mode (the health check does not set it): a down Kokoro costs one fast failed request, then
+the fallback above. The Voice indicator is driven by `player.mode` only, so it shows "Kokoro" until
+the player has actually switched and never claims "browser voice" early.
 
 ### 5. Speech input - `src/lib/voice/stt.ts` (browser)
 
 `interface SpeechInput { supported: boolean; start(h: { onInterim(text); onFinal(text); onEnd(reason);
 onError(kind) }): void; stop(): void }`. `createWebSpeechInput(win = window)`:
 `webkitSpeechRecognition ?? SpeechRecognition`, `lang: "en-US"`, `interimResults: true`,
-`continuous: true`; final segments are concatenated; a 2 s timer reset on every result stops
-recognition after silence (`SILENCE_MS = 2000`); `onEnd("silence" | "user" | "service")`.
+`continuous: true`; final segments are concatenated; the 2 s silence timer (`SILENCE_MS = 2000`) is
+armed on the first result and reset on every later one; before any result a longer no-speech window
+applies (`NO_SPEECH_MS = 8000`), after which recognition stops with reason `"silence"`;
+`onEnd("silence" | "user" | "service")`.
 Errors mapped to `kind`: `not-allowed`/`service-not-allowed` -> `"blocked"`, `network` ->
 `"network"`, `no-speech` -> handled as an empty end, anything else -> `"failed"`. Unsupported browser
--> `supported: false`.
+-> `supported: false, unsupportedReason: "missing"`; an insecure context (`isSecureContext === false`,
+e.g. plain http from a phone on the LAN) -> `supported: false, unsupportedReason: "insecure"`.
 
 ### 6. Conversation panel changes (`src/components/lesson/conversation/`)
 
@@ -89,12 +94,13 @@ Errors mapped to `kind`: `not-allowed`/`service-not-allowed` -> `"blocked"`, `ne
   left of the textarea, `min-h-11`. While listening: a "Listening..." indicator (icon + text) and the
   textarea shows the existing draft + interim text (final text replaces interim). Pressing the mic
   stops partner audio first. The mic is disabled while a reply streams or the input is closed.
-  Unsupported -> disabled with "Voice input needs Chrome"; blocked -> "Microphone blocked - allow it
+  Unsupported -> disabled with "Voice input needs Chrome"; insecure context -> disabled with "Voice
+  input needs HTTPS or localhost"; blocked -> "Microphone blocked - allow it
   in the browser"; network -> "Speech recognition unavailable (needs internet)"; recognised text is
   never auto-sent.
 - Header indicators (text + icon, `role="status"` region, fetched once from `/api/health` on mount):
   "Partner: online/offline", "Voice: Kokoro / browser voice / off" (live from `player.mode`),
-  "Mic: ready / needs Chrome / blocked".
+  "Mic: ready / needs Chrome / needs HTTPS / blocked".
 - Sound toggle (lucide `Volume2` / `VolumeX`, `aria-pressed`, "Sound on/off"), persisted in
   `localStorage["voice.muted"]` with try/catch.
 - Replay button on each partner bubble (lucide `RotateCcw`, label "Replay this reply") -> `stop()`

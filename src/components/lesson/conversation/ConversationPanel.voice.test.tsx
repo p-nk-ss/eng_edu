@@ -42,7 +42,7 @@ const type = (text: string) => fireEvent.change(textarea(), { target: { value: t
 const enter = () => fireEvent.keyDown(textarea(), { key: "Enter" });
 const never = () => new Promise<Health | null>(() => {});
 
-function fakes(opts: { mode?: VoiceMode; supported?: boolean; health?: () => Promise<Health | null> } = {}) {
+function fakes(opts: { mode?: VoiceMode; supported?: boolean; reason?: "insecure" | "missing"; health?: () => Promise<Health | null> } = {}) {
   const log: string[] = [];
   const modeCbs = new Set<(m: VoiceMode) => void>();
   const speakingCbs = new Set<(s: boolean) => void>();
@@ -77,6 +77,7 @@ function fakes(opts: { mode?: VoiceMode; supported?: boolean; health?: () => Pro
   let handlers: SpeechHandlers | null = null;
   const speech = {
     supported: opts.supported ?? true,
+    unsupportedReason: opts.reason,
     start: vi.fn((h: SpeechHandlers) => {
       handlers = h;
       log.push("speech.start");
@@ -219,6 +220,16 @@ describe("ConversationPanel voice", () => {
     expect(screen.getByText("Mic: needs Chrome")).toBeInTheDocument();
   });
 
+  it("an insecure context (plain http on a LAN) disables the mic with an HTTPS hint", () => {
+    const f = fakes({ supported: false, reason: "insecure" });
+    vi.stubGlobal("fetch", vi.fn());
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    expect(micStart()).toBeDisabled();
+    expect(screen.getByText("Voice input needs HTTPS or localhost")).toBeInTheDocument();
+    expect(screen.getByText("Mic: needs HTTPS")).toBeInTheDocument();
+    expect(screen.queryByText("Voice input needs Chrome")).not.toBeInTheDocument();
+  });
+
   it("blocked microphone shows a hint and the mic line", () => {
     const f = fakes();
     vi.stubGlobal("fetch", vi.fn());
@@ -245,12 +256,15 @@ describe("ConversationPanel voice", () => {
     expect(textarea()).toHaveValue("hello wor");
   });
 
-  it("indicators: partner online, browser voice when Kokoro is down, off on mode change", async () => {
+  it("indicators: the Voice line follows the player mode only, not the health check", async () => {
     const f = fakes({ health: () => Promise.resolve({ partner: "up", tts: "down" }) });
     vi.stubGlobal("fetch", vi.fn());
     render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
     const region = screen.getByRole("status", { name: "Services" });
+    expect(region).toHaveTextContent("Voice: Kokoro"); // before the health check answers
     expect(await screen.findByText("Partner: online")).toBeInTheDocument();
+    expect(region).toHaveTextContent("Voice: Kokoro"); // Kokoro reported down, but the player has not switched yet
+    f.emitMode("browser");
     expect(region).toHaveTextContent("Voice: browser voice");
     f.emitMode("off");
     expect(region).toHaveTextContent("Voice: off");
@@ -269,7 +283,7 @@ describe("ConversationPanel voice", () => {
     vi.stubGlobal("fetch", vi.fn());
     render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
     expect(await screen.findByText("Partner: unknown")).toBeInTheDocument();
-    expect(screen.getByText("Voice: unknown")).toBeInTheDocument();
+    expect(screen.getByText("Voice: Kokoro")).toBeInTheDocument();
   });
 
   it("sound toggle flips aria-pressed, mutes the player and persists", () => {

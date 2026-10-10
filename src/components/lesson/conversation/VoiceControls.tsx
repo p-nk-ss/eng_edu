@@ -25,6 +25,7 @@ export function MicButton({ listening, disabled, onClick }: { listening: boolean
 
 const STT_HINTS: Partial<Record<SttState, string>> = {
   unsupported: "Voice input needs Chrome",
+  insecure: "Voice input needs HTTPS or localhost",
   blocked: "Microphone blocked - allow it in the browser",
   network: "Speech recognition unavailable (needs internet)",
   failed: "Speech recognition failed - try again or type",
@@ -75,7 +76,16 @@ function Indicator({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
   );
 }
 
-/** health: undefined while the check runs, null when it failed. */
+const MIC_LINE: Record<SttState, string> = {
+  ready: "ready",
+  unsupported: "needs Chrome",
+  insecure: "needs HTTPS",
+  blocked: "blocked",
+  network: "no internet",
+  failed: "error",
+};
+
+/** health (partner line only): undefined while the check runs, null when it failed. */
 export function ServiceIndicators({ health, mode, sttState }: { health: Health | null | undefined; mode: VoiceMode; sttState: SttState }) {
   const partner =
     health === undefined
@@ -89,21 +99,11 @@ export function ServiceIndicators({ health, mode, sttState }: { health: Health |
   let voice: { icon: LucideIcon; text: string };
   if (mode === "off") voice = { icon: VolumeX, text: "off" };
   else if (mode === "browser") voice = { icon: Volume2, text: "browser voice" };
-  // Kokoro mode: trust the health check - a down Kokoro falls back to the browser voice on first use
-  else if (health === undefined) voice = { icon: CircleHelp, text: "checking..." };
-  else if (health === null) voice = { icon: CircleHelp, text: "unknown" };
-  else voice = health.tts === "up" ? { icon: AudioLines, text: "Kokoro" } : { icon: Volume2, text: "browser voice" };
+  // From the player's mode only: it starts on Kokoro and switches to the browser voice on the first
+  // Kokoro failure, so the line never claims "browser voice" before that switch has happened.
+  else voice = { icon: AudioLines, text: "Kokoro" };
 
-  const mic =
-    sttState === "ready"
-      ? { icon: Mic, text: "ready" }
-      : sttState === "unsupported"
-        ? { icon: MicOff, text: "needs Chrome" }
-        : sttState === "blocked"
-          ? { icon: MicOff, text: "blocked" }
-          : sttState === "network"
-            ? { icon: MicOff, text: "no internet" }
-            : { icon: MicOff, text: "error" };
+  const mic = { icon: sttState === "ready" ? Mic : MicOff, text: MIC_LINE[sttState] };
 
   return (
     <div role="status" aria-label="Services" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">

@@ -1,6 +1,9 @@
 // Browser speech-input adapter over the Web Speech API. Browser-only module: no server imports.
 
+// Silence after the learner has started speaking (armed on the first result, reset on each one).
 export const SILENCE_MS = 2000;
+// Before anything is recognised the learner gets a longer window to start talking.
+export const NO_SPEECH_MS = 8000;
 // After stop()/error, how long to wait for the recognition "end" event before finishing ourselves.
 export const GRACE_MS = 1000;
 
@@ -13,13 +16,19 @@ export interface SpeechHandlers {
   onError(kind: SttError): void;
 }
 
+/** Why speech input is unsupported: not a secure context (plain http on a LAN), or no API. */
+export type SttUnsupportedReason = "insecure" | "missing";
+
 export interface SpeechInput {
   readonly supported: boolean;
+  /** Set only when `supported` is false. */
+  readonly unsupportedReason?: SttUnsupportedReason;
   start(h: SpeechHandlers): void;
   stop(): void;
 }
 
 type SttWindow = Pick<Window, "setTimeout" | "clearTimeout"> & {
+  isSecureContext?: boolean;
   SpeechRecognition?: unknown;
   webkitSpeechRecognition?: unknown;
 };
@@ -58,12 +67,16 @@ export function createWebSpeechInput(
   const Ctor = (win?.webkitSpeechRecognition ?? win?.SpeechRecognition) as
     | RecognitionCtor
     | undefined;
-  const supported = !!win && typeof Ctor === "function";
+  // Web Speech needs a secure context (HTTPS or localhost); over plain http it only fails later.
+  const insecure = !!win && win.isSecureContext === false;
+  const supported = !!win && !insecure && typeof Ctor === "function";
+  const unsupportedReason: SttUnsupportedReason | undefined = supported ? undefined : insecure ? "insecure" : "missing";
 
   let active: { stop: () => void } | null = null;
 
   return {
     supported,
+    unsupportedReason,
     start(h) {
       if (!supported || !win || !Ctor) {
         h.onError("failed");
@@ -133,13 +146,13 @@ export function createWebSpeechInput(
         }
         armGrace();
       };
-      const armSilence = () => {
+      const armSilence = (ms: number) => {
         if (done || stopping) return;
         clearSilence();
         silenceTimer = win.setTimeout(() => {
           silenceTimer = null;
           beginStop("silence");
-        }, SILENCE_MS);
+        }, ms);
       };
 
       rec.onresult = (e) => {
@@ -154,7 +167,7 @@ export function createWebSpeechInput(
         let text = "";
         for (const t of finalsByIndex) if (t) text = join(text, t);
         h.onInterim(join(text, interim));
-        armSilence();
+        armSilence(SILENCE_MS);
       };
       rec.onerror = (e) => {
         if (done) return;
@@ -165,7 +178,7 @@ export function createWebSpeechInput(
       rec.onend = finish;
 
       active = { stop: () => beginStop("user") };
-      armSilence();
+      armSilence(NO_SPEECH_MS); // until the first result; Chrome's own no-speech may end it sooner
       try {
         rec.start();
       } catch {
