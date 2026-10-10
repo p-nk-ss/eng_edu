@@ -152,7 +152,7 @@ STT uses Chrome's `webkitSpeechRecognition`, which **streams microphone audio to
 stack that leaves the machine. It is also **not** covered by the app's health check (`/api/health`, which
 only probes LM Studio and Kokoro), so an offline machine will look healthy but STT will
 fail at capture time. A local **faster-whisper** service is the planned post-MVP replacement
-(behind the same `lib/stt.ts` interface).
+(behind the same `src/lib/voice/stt.ts` interface).
 
 Use **Chrome** on the desktop for STT support.
 
@@ -221,7 +221,7 @@ curl http://localhost:8880/v1/audio/speech `
 ```
 A playable `test.mp3` means TTS is up. (The app checks `KOKORO_URL` through `/api/health` when the conversation opens; it never blocks the lesson.)
 
-**Voice latency:** `npm run voice:bench` (project root) streams 3 fixed learner lines through LM Studio, synthesizes the first sentence of each reply through Kokoro, and prints a timing table plus an estimate against the 1.5 s target. If either service is down it names which one and exits with code 1.
+**Voice latency:** `npm run voice:bench` (project root) streams 3 fixed learner lines through LM Studio, synthesizes the first sentence of each reply through Kokoro, and prints a timing table plus an estimate against the 1.5 s target. If either service is down it names which one and exits with code 1. Measure under `npm run build; npm run start` (`next start`): under `next dev` the first `/api/tts` call also includes route compilation.
 
 ---
 
@@ -229,7 +229,7 @@ A playable `test.mp3` means TTS is up. (The app checks `KOKORO_URL` through `/ap
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Conversation section blocked with "local LLM unavailable" | LM Studio server off / model not loaded | Load the model, enable the server on :1234; re-check `LOCAL_LLM_URL` |
+| Warm-up shows the partner as offline / "Partner: offline" | LM Studio server off / model not loaded | The lesson is never blocked: use **Try again** after starting LM Studio, or **Skip** the conversation. Load the model, enable the server on :1234; re-check `LOCAL_LLM_URL` |
 | Tutor voice is robotic / no streaming | Kokoro unreachable → browser fallback | Start Kokoro on :8880; the UI indicator shows which engine is active |
 | Claude calls billed pay-per-token | `ANTHROPIC_API_KEY` is set | Unset it (unless intentionally using a `*=api` role override) |
 | `claude: not found` | Claude Code CLI not installed | Install Claude Code and re-run `claude setup-token` |
