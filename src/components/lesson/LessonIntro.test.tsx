@@ -141,14 +141,14 @@ describe("LessonIntro", () => {
     expect(screen.queryByText(/review exercise/)).not.toBeInTheDocument();
   });
 
-  it("shows 'Conversation: 8 turns on <theme>' when the lesson has a warm-up", () => {
+  it("shows 'Conversation: 10 turns on <theme>' when the lesson has a warm-up", () => {
     render(<LessonIntro lesson={{ ...grammarLesson, warmup: { ...grammarLesson.warmup, available: true } }} onStart={vi.fn()} />);
-    expect(screen.getByText("Conversation: 8 turns on Work & careers")).toBeInTheDocument();
+    expect(screen.getByText("Conversation: 10 turns on Work & careers")).toBeInTheDocument();
   });
 
-  it("shows 'Conversation: 8 turns' without a theme", () => {
+  it("shows 'Conversation: 10 turns' without a theme", () => {
     render(<LessonIntro lesson={{ ...grammarLesson, warmup: { ...grammarLesson.warmup, available: true, theme: null } }} onStart={vi.fn()} />);
-    expect(screen.getByText("Conversation: 8 turns")).toBeInTheDocument();
+    expect(screen.getByText("Conversation: 10 turns")).toBeInTheDocument();
   });
 
   it("shows no conversation line when the lesson has no warm-up", () => {

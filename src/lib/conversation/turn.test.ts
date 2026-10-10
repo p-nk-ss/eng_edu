@@ -105,9 +105,9 @@ describe("runTurn - validation", () => {
     expect(err.reason).toBe("closed");
   });
 
-  it("12 learner turns -> limit", async () => {
+  it("14 learner turns -> limit", async () => {
     const { db, state } = await setup();
-    addLearnerTurns(state, 12);
+    addLearnerTurns(state, 14);
     const err = await runTurn("L1", "hello", { db, stream: gen(["x"]) }).catch((e) => e);
     expect(err).toBeInstanceOf(TurnRejectedError);
     expect(err.reason).toBe("limit");
@@ -152,8 +152,8 @@ describe("runTurn - streaming", () => {
     expect(a.system).not.toContain(WRAP);
   });
 
-  it("asks the partner to wrap up exactly on the 8th learner turn", async () => {
-    for (const [prior, expected] of [[6, false], [7, true], [8, false]] as const) {
+  it("asks the partner to wrap up exactly on the 10th learner turn", async () => {
+    for (const [prior, expected] of [[8, false], [9, true], [10, false]] as const) {
       __resetInFlight();
       const { db, state } = await setup();
       addLearnerTurns(state, prior);

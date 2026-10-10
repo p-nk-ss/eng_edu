@@ -134,6 +134,7 @@ model ConversationTurn {
   role        String
   text        String
   corrections Json?
+  quickFix    Json? // M5c: { original, corrected, note } on learner turns, null otherwise
   createdAt   DateTime             @default(now())
 }
 

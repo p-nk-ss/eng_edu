@@ -1,5 +1,5 @@
-export const TARGET_TURNS = 8;
-export const MAX_TURNS = 12;
+export const TARGET_TURNS = 10;
+export const MAX_TURNS = 14;
 export const MIN_TURNS_FOR_REVIEW = 2;
 export const MAX_TURN_CHARS = 600;
 

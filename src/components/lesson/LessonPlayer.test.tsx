@@ -309,7 +309,7 @@ describe("LessonPlayer warm-up conversation", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<LessonPlayer lesson={withWarmup(EMPTY_WARMUP, { review: [null] })} />);
-    expect(screen.getByText("Conversation: 8 turns on Work & careers")).toBeInTheDocument();
+    expect(screen.getByText("Conversation: 10 turns on Work & careers")).toBeInTheDocument();
     start();
     expect(screen.getByText("Exercise 1 of 2")).toBeInTheDocument();
     expect(panel()).not.toBeInTheDocument();

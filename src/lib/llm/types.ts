@@ -1,6 +1,7 @@
 export type Role =
   | "conversation"
   | "lesson_generation"
+  | "conversation_check"
   | "conversation_analysis"
   | "writing_feedback"
   | "translation_check";

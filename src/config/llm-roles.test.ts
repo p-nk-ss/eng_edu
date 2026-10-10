@@ -22,4 +22,9 @@ describe("resolveProviderName", () => {
       resolveProviderName("lesson_generation", { LLM_ROLE_LESSON_GENERATION: "bogus" }),
     ).toBe("agent");
   });
+
+  it("routes conversation_check to local by default and honors the override", () => {
+    expect(resolveProviderName("conversation_check", {})).toBe("local");
+    expect(resolveProviderName("conversation_check", { LLM_ROLE_CONVERSATION_CHECK: "agent" })).toBe("agent");
+  });
 });

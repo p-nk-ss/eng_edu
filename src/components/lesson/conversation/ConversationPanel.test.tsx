@@ -76,7 +76,7 @@ describe("ConversationPanel", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     expect(screen.getByText("Warm-up conversation")).toBeInTheDocument();
-    expect(screen.getByText("0 of 8")).toBeInTheDocument();
+    expect(screen.getByText("0 of 10")).toBeInTheDocument();
     type("I work in a bank.");
     enter();
     expect(screen.getByText("I work in a bank.")).toBeInTheDocument();
@@ -89,7 +89,7 @@ describe("ConversationPanel", () => {
     s.close();
     expect(await screen.findByText("That sounds interesting!")).toBeInTheDocument();
     await waitFor(() => expect(textarea()).toBeEnabled());
-    expect(screen.getByText("1 of 8")).toBeInTheDocument();
+    expect(screen.getByText("1 of 10")).toBeInTheDocument();
     expect(textarea()).toHaveValue("");
   });
 
@@ -123,7 +123,7 @@ describe("ConversationPanel", () => {
     expect(await screen.findByText("The partner is still replying - wait a moment and send again.")).toBeInTheDocument();
     expect(textarea()).toHaveValue("Second try");
     expect(within(screen.getByRole("list", { name: "Conversation" })).queryByText("Second try")).not.toBeInTheDocument();
-    expect(screen.getByText("0 of 8")).toBeInTheDocument();
+    expect(screen.getByText("0 of 10")).toBeInTheDocument();
     await waitFor(() => expect(textarea()).toBeEnabled());
   });
 
@@ -158,7 +158,7 @@ describe("ConversationPanel", () => {
     await waitFor(() => expect(textarea()).toBeEnabled());
   });
 
-  it("Finish & review is disabled below 2 learner turns, enabled from 2, primary from 8", () => {
+  it("Finish & review is disabled below 2 learner turns, enabled from 2, primary from 10", () => {
     const { unmount } = render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(1)} onDone={() => {}} />);
     expect(screen.getByRole("button", { name: "Finish & review" })).toBeDisabled();
     unmount();
@@ -167,13 +167,13 @@ describe("ConversationPanel", () => {
     expect(finish2).toBeEnabled();
     expect(finish2).not.toHaveClass("bg-primary");
     r2.unmount();
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(8)} onDone={() => {}} />);
+    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(10)} onDone={() => {}} />);
     expect(screen.getByRole("button", { name: "Finish & review" })).toHaveClass("bg-primary");
-    expect(screen.getByText("8 of 8")).toBeInTheDocument();
+    expect(screen.getByText("10 of 10")).toBeInTheDocument();
   });
 
   it("replaces the textarea at the turn limit", () => {
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(12)} onDone={() => {}} />);
+    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(14)} onDone={() => {}} />);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.getByText("You've reached the turn limit")).toBeInTheDocument();
   });
