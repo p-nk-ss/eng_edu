@@ -116,6 +116,12 @@ export class LocalProvider implements Provider {
     });
     aborted.catch(() => {});
 
+    // Caller cancellation (e.g. the quick-fix timeout) aborts the same request as our own timeouts.
+    const callerSignal = args.signal;
+    const onCallerAbort = () => controller.abort(new Error("LocalProvider aborted by caller"));
+    if (callerSignal?.aborted) throw new Error("LocalProvider aborted by caller");
+    callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     try {
       arm(this.timeouts.firstDeltaMs, "no reply");
@@ -186,6 +192,7 @@ export class LocalProvider implements Provider {
       if (rest) yield rest;
     } finally {
       clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
       // Release the HTTP body (also when the consumer stops early) so LM Studio stops generating.
       reader?.cancel().catch(() => {});
     }

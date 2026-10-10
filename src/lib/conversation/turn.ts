@@ -76,9 +76,17 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
     let fix: QuickFix | null = null;
     try {
       fix = await check(learnerText, { level: ctx.level, grammarFocus: ctx.grammar?.title ?? null });
-      if (fix) await db.conversationTurn.update({ where: { id: learner.id }, data: { quickFix: { ...fix } } });
-    } catch {
+    } catch (e) {
+      console.warn("conversation/turn: quick-fix check failed:", reason(e));
       fix = null;
+    }
+    if (fix) {
+      try {
+        await db.conversationTurn.update({ where: { id: learner.id }, data: { quickFix: { ...fix } } });
+      } catch (e) {
+        console.warn("conversation/turn: storing the quick fix failed:", reason(e));
+        fix = null;
+      }
     }
 
     // Pull the first delta before answering, so an unreachable partner is a clean error (no header sent).
@@ -107,10 +115,12 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
       if (status !== "ACTIVE") await setOpenStatus(db, session.id, "ACTIVE");
     };
 
-    const emit = (controller: ReadableStreamDefaultController<Uint8Array>, text: string) => {
-      if (!text) return;
+    /** Enqueues partner text (and records it as the reply); false when there was nothing to send. */
+    const emit = (controller: ReadableStreamDefaultController<Uint8Array>, text: string): boolean => {
+      if (!text) return false;
       reply += text;
       controller.enqueue(encoder.encode(text));
+      return true;
     };
 
     const result = new ReadableStream<Uint8Array>({
@@ -121,45 +131,51 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
             controller.enqueue(encoder.encode(header));
             header = null;
           }
-          let chunk: string;
-          if (pending !== null) {
-            chunk = pending;
-            pending = null;
-          } else {
-            let next: IteratorResult<string>;
-            try {
-              next = await iterator.next();
-            } catch {
+          // Keep reading until partner text is enqueued or the stream ends: a pull that enqueues nothing is
+          // never followed by another pull, so returning early (held "?", empty delta) would stall the reader.
+          for (;;) {
+            let chunk: string;
+            if (pending !== null) {
+              chunk = pending;
+              pending = null;
+            } else {
+              let next: IteratorResult<string>;
+              try {
+                next = await iterator.next();
+              } catch {
+                if (finished) return;
+                finished = true;
+                emit(controller, guard.flush());
+                controller.enqueue(encoder.encode(CONNECTION_LOST_MARKER));
+                await persistReply();
+                controller.close();
+                return;
+              }
               if (finished) return;
+              if (next.done) {
+                finished = true;
+                emit(controller, guard.flush());
+                await persistReply();
+                controller.close();
+                return;
+              }
+              chunk = next.value;
+            }
+            const out = guard.push(chunk);
+            const emitted = emit(controller, out.text);
+            if (out.done) {
+              // Second question started: drop the rest and cancel the generation.
               finished = true;
-              emit(controller, guard.flush());
-              controller.enqueue(encoder.encode(CONNECTION_LOST_MARKER));
+              try {
+                await iterator.return?.();
+              } catch {
+                // cancellation is best effort
+              }
               await persistReply();
               controller.close();
               return;
             }
-            if (finished) return;
-            if (next.done) {
-              finished = true;
-              emit(controller, guard.flush());
-              await persistReply();
-              controller.close();
-              return;
-            }
-            chunk = next.value;
-          }
-          const out = guard.push(chunk);
-          emit(controller, out.text);
-          if (out.done) {
-            // Second question started: drop the rest and cancel the generation.
-            finished = true;
-            try {
-              await iterator.return?.();
-            } catch {
-              // cancellation is best effort
-            }
-            await persistReply();
-            controller.close();
+            if (emitted) return;
           }
         } catch (e) {
           finished = true;
@@ -217,4 +233,9 @@ async function promptContext(theme: string | null, rawPlan: unknown, db: Convers
     grammar: topic ? { title: topic.title ?? topic.name, description: topic.description ?? null } : null,
     vocab: vocabIds.flatMap((id) => (headwordById.has(id) ? [headwordById.get(id)!] : [])),
   };
+}
+
+/** Short, log-safe failure reason (error name/message only - never the learner text or request data). */
+function reason(e: unknown): string {
+  return e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 200) : "unknown error";
 }

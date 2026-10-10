@@ -386,3 +386,78 @@ describe("runTurn - one-question guard", () => {
     expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("How are you?");
   });
 });
+
+/** readAll capped by a timeout so a stalled stream fails the test instead of freezing the suite. */
+async function readCapped(s: ReadableStream<Uint8Array>, ms = 500): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      readAll(s),
+      new Promise<string>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("STALLED")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+describe("runTurn - stream never stalls on held or empty text", () => {
+  const cases: [string, string[], string][] = [
+    ["a lone '?' delta then a new sentence", ["How are you", "?", " Fine."], "How are you?"],
+    ["'?' then whitespace-only then a question", ["Hi", "?", " ", "And you?"], "Hi?"],
+    ["an empty delta in the middle", ["Hello", "", " there."], "Hello there."],
+    ["a lone '?' as the very last delta", ["How are you", "?"], "How are you?"],
+  ];
+  for (const [name, chunks, expected] of cases) {
+    it(name, async () => {
+      const { db, state } = await setup();
+      const body = await readCapped(await runTurn("L1", "hello", { db, stream: gen(chunks), check: async () => null }));
+      expect(body).toBe(H + expected);
+      expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe(expected);
+      // guard released
+      expect(await readCapped(await runTurn("L1", "again", { db, stream: gen(["ok"]), check: async () => null }))).toBe(H + "ok");
+    });
+  }
+});
+
+describe("runTurn - quick fix robustness", () => {
+  it("a fix with quotes and a newline still yields a single-line, parseable header", async () => {
+    const { db } = await setup();
+    const tricky: QuickFix = { original: 'he said "hi"\nthen', corrected: 'he said "hello"', note: 'Use "hello".' };
+    const body = await readCapped(await runTurn("L1", "hello", { db, stream: gen(["Ok."]), check: async () => tricky }));
+    const nl = body.indexOf("\n");
+    expect(JSON.parse(body.slice(0, nl))).toEqual({ fix: tricky });
+    expect(body.slice(nl + 1)).toBe("Ok.");
+  });
+
+  it("warns (without the learner text) when the check or the quickFix update fails, and the turn goes on", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { db } = await setup();
+      const body = await readCapped(
+        await runTurn("L1", "my secret sentence", {
+          db,
+          stream: gen(["Ok."]),
+          check: async () => {
+            throw new Error("boom");
+          },
+        }),
+      );
+      expect(body).toBe(H + "Ok.");
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      __resetInFlight();
+      const second = await setup();
+      (second.db.conversationTurn as { update: unknown }).update = async () => {
+        throw new Error("db down");
+      };
+      const body2 = await readCapped(await runTurn("L1", "my secret sentence", { db: second.db, stream: gen(["Ok."]), check: async () => FIX }));
+      expect(body2).toBe(H + "Ok.");
+      expect(warn).toHaveBeenCalledTimes(2);
+      for (const call of warn.mock.calls) expect(call.join(" ")).not.toContain("my secret sentence");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

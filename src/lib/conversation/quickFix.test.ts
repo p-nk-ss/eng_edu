@@ -37,6 +37,25 @@ describe("checkTurn", () => {
       vi.useRealTimers();
     }
   });
+  it("aborts the request signal on timeout", async () => {
+    let signal: AbortSignal | undefined;
+    const complete = (args: { signal?: AbortSignal }) => {
+      signal = args.signal;
+      return new Promise<string>(() => {});
+    };
+    expect(await checkTurn("x", ctx, { complete: complete as never, timeoutMs: 5 })).toBeNull();
+    expect(signal).toBeDefined();
+    expect(signal?.aborted).toBe(true);
+  });
+  it("does not abort the signal when the check answers in time", async () => {
+    let signal: AbortSignal | undefined;
+    const complete = async (args: { signal?: AbortSignal }) => {
+      signal = args.signal;
+      return '{"fix":null}';
+    };
+    await checkTurn("x", ctx, { complete: complete as never });
+    expect(signal?.aborted).toBe(false);
+  });
   it("returns null when complete throws", async () => {
     const complete = async (): Promise<string> => {
       throw new Error("boom");

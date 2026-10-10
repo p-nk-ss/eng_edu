@@ -100,6 +100,31 @@ describe("LocalProvider", () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
+  it("forwards the caller's abort signal to fetch (aborting the request) and rejects", async () => {
+    let signal: AbortSignal | undefined;
+    const fetchImpl = vi.fn((_url: string, init: RequestInit) => {
+      signal = init.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    const p = new LocalProvider("http://x/v1", "m", fetchImpl as unknown as typeof fetch, { firstDeltaMs: 10_000, idleMs: 10_000 });
+    const caller = new AbortController();
+    const done = p.complete({ messages: [{ role: "user", content: "hi" }], signal: caller.signal });
+    await Promise.resolve();
+    expect(signal?.aborted).toBe(false);
+    caller.abort();
+    await expect(done).rejects.toThrow(/aborted/i);
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("does not call fetch when the caller's signal is already aborted", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(sseResponse(okChunks));
+    const p = new LocalProvider("http://x/v1", "m", fetchImpl as unknown as typeof fetch);
+    const caller = new AbortController();
+    caller.abort();
+    await expect(p.complete({ messages: [{ role: "user", content: "hi" }], signal: caller.signal })).rejects.toThrow(/aborted/i);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("exports the timeout constants", () => {
     expect(FIRST_DELTA_TIMEOUT_MS).toBe(60_000);
     expect(IDLE_TIMEOUT_MS).toBe(30_000);

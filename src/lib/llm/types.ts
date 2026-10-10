@@ -17,6 +17,8 @@ export interface CompleteArgs {
   system?: string;
   messages: LlmMessage[];
   maxTokens?: number;
+  /** Optional caller cancellation (LocalProvider aborts the HTTP request; other providers may ignore it). */
+  signal?: AbortSignal;
 }
 
 export interface Provider {
