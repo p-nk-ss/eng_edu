@@ -70,7 +70,11 @@ replays the failed sentence with `speechSynthesis` (en-US voice preferred, rate 
 speechSynthesis is missing, `mode` becomes `"off"` (text only). The player always starts in
 `"kokoro"` mode (the health check does not set it): a down Kokoro costs one fast failed request, then
 the fallback above. The Voice indicator is driven by `player.mode` only, so it shows "Kokoro" until
-the player has actually switched and never claims "browser voice" early.
+the player has actually switched and never claims "browser voice" early. A `play()` rejected with
+`NotAllowedError` (autoplay policy) only drops the current queue and keeps `"kokoro"`. A stall
+watchdog of `max(10 s, 150 ms per character)` per sentence: audio that never arrives or a clip that
+never starts counts as a Kokoro failure (fallback); a clip or utterance that never ends is treated
+as finished and the queue moves on.
 
 ### 5. Speech input - `src/lib/voice/stt.ts` (browser)
 

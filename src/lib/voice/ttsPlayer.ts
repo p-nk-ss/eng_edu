@@ -1,7 +1,9 @@
 // Browser text-to-speech player: a sequential queue that fetches each sentence's audio from
 // POST /api/tts (Kokoro), prefetching at most one sentence ahead. The first Kokoro failure switches
 // to the browser's speechSynthesis for the rest of the page's life and replays the failed sentence;
-// without speechSynthesis the player goes silent ("off"). SSR-safe: no window access at import.
+// without speechSynthesis the player goes silent ("off"). An autoplay block (NotAllowedError) only
+// drops the current queue. A stall watchdog (max(STALL_MIN_MS, chars * STALL_MS_PER_CHAR)) ends a
+// clip or utterance that never arrives / starts / ends. SSR-safe: no window access at import.
 
 import { splitForTts } from "./sentences";
 
@@ -23,6 +25,8 @@ export interface TtsPlayerDeps {
   speechSynthesis?: SpeechSynthesis | null;
   createUtterance?: (text: string) => SpeechSynthesisUtterance;
   initialMode?: VoiceMode;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (id: unknown) => void;
 }
 
 export interface TtsPlayer {
@@ -39,6 +43,11 @@ export interface TtsPlayer {
 const TTS_URL = "/api/tts";
 const BROWSER_RATE = 0.95;
 const BROWSER_LANG = "en-US";
+export const STALL_MIN_MS = 10_000;
+export const STALL_MS_PER_CHAR = 150;
+const stallMs = (text: string) => Math.max(STALL_MIN_MS, text.length * STALL_MS_PER_CHAR);
+
+type ClipResult = "ok" | "failed" | "blocked";
 
 interface Item {
   text: string;
@@ -66,7 +75,9 @@ function resolveDeps(deps: TtsPlayerDeps) {
     createUtterance = deps.createUtterance ?? (supported ? (t: string) => new window.SpeechSynthesisUtterance(t) : null);
   }
   if (!createUtterance) synth = null;
-  return { fetchFn, createAudio, createObjectURL, revokeObjectURL, synth, createUtterance };
+  const setTimer = deps.setTimeout ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms));
+  const clearTimer = deps.clearTimeout ?? ((id: unknown) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>));
+  return { fetchFn, createAudio, createObjectURL, revokeObjectURL, synth, createUtterance, setTimer, clearTimer };
 }
 
 function pickVoice(synth: SpeechSynthesis): SpeechSynthesisVoice | null {
@@ -80,7 +91,8 @@ function pickVoice(synth: SpeechSynthesis): SpeechSynthesisVoice | null {
 }
 
 export function createTtsPlayer(deps: TtsPlayerDeps = {}): TtsPlayer {
-  const { fetchFn, createAudio, createObjectURL, revokeObjectURL, synth, createUtterance } = resolveDeps(deps);
+  const { fetchFn, createAudio, createObjectURL, revokeObjectURL, synth, createUtterance, setTimer, clearTimer } =
+    resolveDeps(deps);
 
   let mode: VoiceMode = deps.initialMode ?? "kokoro";
   if (mode === "browser" && !synth) mode = "off";
@@ -114,6 +126,8 @@ export function createTtsPlayer(deps: TtsPlayerDeps = {}): TtsPlayer {
   function fallback() {
     if (mode !== "kokoro") return;
     mode = synth ? "browser" : "off";
+    abort.abort(); // a stalled or prefetching request is no longer needed
+    abort = new AbortController();
     revokeAll(); // a prefetched clip will never be played now
     for (const cb of [...modeListeners]) cb(mode);
   }
@@ -144,30 +158,64 @@ export function createTtsPlayer(deps: TtsPlayerDeps = {}): TtsPlayer {
     return item.audio;
   }
 
-  // Plays one clip; resolves true on end, false on error/rejected play, true when cancelled.
-  function playClip(url: string): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
+  // Waits for a clip's audio; "stalled" when it does not arrive in time, null when cancelled by stop().
+  function awaitAudio(audio: Promise<string | null>, text: string): Promise<string | null | "stalled"> {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v: string | null | "stalled") => {
+        if (done) return;
+        done = true;
+        clearTimer(timer);
+        if (cancelWait === cancel) cancelWait = null;
+        resolve(v);
+      };
+      const cancel = () => finish(null);
+      const timer = setTimer(() => finish("stalled"), stallMs(text));
+      cancelWait = cancel;
+      audio.then(finish, () => finish(null));
+    });
+  }
+
+  // Plays one clip: "ok" on end (or cancel, or a started clip that stalls), "failed" on error / rejected
+  // play / a clip that never starts, "blocked" when the browser refused autoplay.
+  function playClip(url: string, text: string): Promise<ClipResult> {
+    return new Promise<ClipResult>((resolve) => {
       const audio = createAudio(url);
       current = audio;
       let done = false;
-      const finish = (ok: boolean) => {
+      let started = false;
+      const finish = (r: ClipResult) => {
         if (done) return;
         done = true;
+        clearTimer(timer);
         audio.onended = null;
         audio.onerror = null;
         if (current === audio) current = null;
         if (cancelWait === cancel) cancelWait = null;
-        resolve(ok);
+        resolve(r);
       };
-      const cancel = () => finish(true);
+      const cancel = () => finish("ok");
+      const timer = setTimer(() => {
+        try {
+          audio.pause();
+        } catch {
+          // ignore
+        }
+        finish(started ? "ok" : "failed");
+      }, stallMs(text));
       cancelWait = cancel;
-      audio.onended = () => finish(true);
-      audio.onerror = () => finish(false);
+      audio.onended = () => finish("ok");
+      audio.onerror = () => finish("failed");
       setSpeaking(true);
       try {
-        audio.play().catch(() => finish(false));
+        audio.play().then(
+          () => {
+            started = true;
+          },
+          (e: unknown) => finish((e as { name?: unknown } | null)?.name === "NotAllowedError" ? "blocked" : "failed"),
+        );
       } catch {
-        finish(false);
+        finish("failed");
       }
     });
   }
@@ -184,11 +232,21 @@ export function createTtsPlayer(deps: TtsPlayerDeps = {}): TtsPlayer {
       const finish = () => {
         if (done) return;
         done = true;
+        clearTimer(timer);
         u.onend = null;
         u.onerror = null;
         if (cancelWait === finish) cancelWait = null;
         resolve();
       };
+      // An utterance that never ends (a known speechSynthesis bug) is cancelled and counts as spoken.
+      const timer = setTimer(() => {
+        try {
+          synth.cancel();
+        } catch {
+          // ignore
+        }
+        finish();
+      }, stallMs(text));
       cancelWait = finish;
       u.onend = finish;
       u.onerror = finish;
@@ -205,17 +263,22 @@ export function createTtsPlayer(deps: TtsPlayerDeps = {}): TtsPlayer {
     while (gen === generation && queue.length > 0) {
       const item = queue[0];
       if (mode === "kokoro") {
-        const url = await ensureFetch(item, gen);
+        const pending = ensureFetch(item, gen);
+        const url = pending ? await awaitAudio(pending, item.text) : null;
         if (gen !== generation) return;
-        if (url === null || url === undefined) {
+        if (url === null || url === "stalled") {
           fallback();
           continue; // replay this same sentence in the new mode
         }
         void ensureFetch(queue[1], gen); // prefetch one ahead
-        const ok = await playClip(url);
+        const result = await playClip(url, item.text);
         revoke(url);
         if (gen !== generation) return;
-        if (!ok) {
+        if (result === "blocked") {
+          stop(); // autoplay refused: drop this reply, keep Kokoro for the next one
+          return;
+        }
+        if (result === "failed") {
           fallback();
           continue;
         }

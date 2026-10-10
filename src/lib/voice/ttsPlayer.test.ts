@@ -1,5 +1,13 @@
-import { describe, it, expect, vi } from "vitest";
-import { createTtsPlayer, type AudioLike, type TtsPlayerDeps, type VoiceMode } from "./ttsPlayer";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { STALL_MIN_MS, STALL_MS_PER_CHAR, createTtsPlayer, type AudioLike, type TtsPlayerDeps, type VoiceMode } from "./ttsPlayer";
+
+// Fake timers for the whole file: the stall watchdog never leaves a real timer behind.
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 50; i++) await Promise.resolve();
@@ -10,10 +18,13 @@ class FakeAudio implements AudioLike {
   onerror: (() => void) | null = null;
   paused = false;
   playCalls = 0;
-  constructor(public src: string, private rejectPlay = false) {}
+  constructor(public src: string, private playBehaviour: PlayBehaviour = "ok") {}
   play(): Promise<void> {
     this.playCalls++;
-    return this.rejectPlay ? Promise.reject(new Error("NotAllowedError")) : Promise.resolve();
+    if (this.playBehaviour === "reject") return Promise.reject(new Error("decode failed"));
+    if (this.playBehaviour === "notAllowed") return Promise.reject(Object.assign(new Error("autoplay"), { name: "NotAllowedError" }));
+    if (this.playBehaviour === "hang") return new Promise<void>(() => {});
+    return Promise.resolve();
   }
   pause(): void {
     this.paused = true;
@@ -46,7 +57,8 @@ class FakeSynth {
   }
 }
 
-type FetchOutcome = "ok" | "503" | "throw";
+type FetchOutcome = "ok" | "503" | "throw" | "hang";
+type PlayBehaviour = "ok" | "reject" | "notAllowed" | "hang";
 
 function harness(
   opts: {
@@ -54,6 +66,7 @@ function harness(
     synth?: boolean;
     initialMode?: VoiceMode;
     rejectPlay?: (src: string) => boolean;
+    play?: (src: string) => PlayBehaviour;
   } = {},
 ) {
   const fetchTexts: string[] = [];
@@ -71,6 +84,7 @@ function harness(
     fetchInits.push(init ?? {});
     const outcome = opts.outcome?.(text) ?? "ok";
     if (outcome === "throw") throw new TypeError("network");
+    if (outcome === "hang") return new Promise<Response>(() => {});
     if (outcome === "503") return new Response(JSON.stringify({ error: "tts_unavailable" }), { status: 503 });
     const blob = new Blob(["x"]);
     blobText.set(blob, text);
@@ -80,7 +94,7 @@ function harness(
   const deps: TtsPlayerDeps = {
     fetch: fakeFetch as unknown as typeof fetch,
     createAudio: (url) => {
-      const a = new FakeAudio(url, opts.rejectPlay?.(url) ?? false);
+      const a = new FakeAudio(url, opts.play?.(url) ?? (opts.rejectPlay?.(url) ? "reject" : "ok"));
       audios.push(a);
       return a;
     },
@@ -96,6 +110,8 @@ function harness(
     createUtterance: (text) =>
       ({ text, lang: "", rate: 1, voice: null, onend: null, onerror: null }) as unknown as SpeechSynthesisUtterance,
     initialMode: opts.initialMode,
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
   };
   const player = createTtsPlayer(deps);
   const textOf = (a: FakeAudio) => a.src.replace(/^blob:/, "").replace(/#\d+$/, "");
@@ -378,6 +394,126 @@ describe("createTtsPlayer - speaking state", () => {
     h.player.enqueue("Sentence B.");
     await flush();
     expect(speaking).toEqual([true, false]);
+  });
+});
+
+describe("createTtsPlayer - autoplay blocked", () => {
+  it("a NotAllowedError from play() drops the queue but keeps kokoro mode", async () => {
+    const h = harness({ play: () => "notAllowed" });
+    const modes: VoiceMode[] = [];
+    const speaking: boolean[] = [];
+    h.player.onModeChange((m) => modes.push(m));
+    h.player.onSpeakingChange((s) => speaking.push(s));
+    h.player.enqueue("Sentence A.");
+    h.player.enqueue("Sentence B.");
+    await flush();
+    expect(h.player.mode).toBe("kokoro");
+    expect(modes).toEqual([]);
+    expect(h.synth.spoken).toEqual([]);
+    expect(h.audios.map(h.textOf)).toEqual(["Sentence A."]);
+    expect(speaking.at(-1)).toBe(false);
+    expect(h.revoked.sort()).toEqual([...h.created].sort());
+    expect(vi.getTimerCount()).toBe(0);
+    // the next reply is tried on Kokoro again
+    h.player.enqueue("Sentence C.");
+    await flush();
+    expect(h.fetchTexts.at(-1)).toBe("Sentence C.");
+  });
+});
+
+describe("createTtsPlayer - stall watchdog", () => {
+  const A = "Sentence A.";
+  const stall = (text: string) => Math.max(STALL_MIN_MS, text.length * STALL_MS_PER_CHAR);
+
+  it("a clip whose audio never arrives falls back to the browser voice for that sentence", async () => {
+    const h = harness({ outcome: (t) => (t === A ? "hang" : "ok") });
+    h.player.enqueue(A);
+    await flush();
+    vi.advanceTimersByTime(stall(A) - 1);
+    await flush();
+    expect(h.player.mode).toBe("kokoro");
+    vi.advanceTimersByTime(1);
+    await flush();
+    expect(h.player.mode).toBe("browser");
+    expect(h.synth.spoken.map((u) => u.text)).toEqual([A]);
+    h.synth.spoken[0].onend?.();
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a clip that never starts playing counts as a Kokoro failure", async () => {
+    const h = harness({ play: () => "hang" });
+    h.player.enqueue(A);
+    await flush();
+    vi.advanceTimersByTime(stall(A));
+    await flush();
+    expect(h.player.mode).toBe("browser");
+    expect(h.audios[0].paused).toBe(true);
+    expect(h.synth.spoken.map((u) => u.text)).toEqual([A]);
+  });
+
+  it("a playing clip that never ends is treated as finished; the next one plays on Kokoro", async () => {
+    const long = "This is a deliberately long sentence that keeps going for well over sixty-seven characters.";
+    expect(stall(long)).toBeGreaterThan(STALL_MIN_MS);
+    const h = harness();
+    h.player.enqueue(long);
+    h.player.enqueue("Sentence B.");
+    await flush();
+    vi.advanceTimersByTime(STALL_MIN_MS);
+    await flush();
+    expect(h.audios).toHaveLength(1); // the per-character allowance applies
+    vi.advanceTimersByTime(stall(long) - STALL_MIN_MS);
+    await flush();
+    expect(h.audios[0].paused).toBe(true);
+    expect(h.audios.map(h.textOf)).toEqual([long, "Sentence B."]);
+    expect(h.player.mode).toBe("kokoro");
+    h.audios[1].onended!();
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("an utterance that never ends moves on to the next one", async () => {
+    const h = harness({ initialMode: "browser" });
+    h.player.enqueue(A);
+    h.player.enqueue("Sentence B.");
+    await flush();
+    expect(h.synth.spoken.map((u) => u.text)).toEqual([A]);
+    vi.advanceTimersByTime(stall(A));
+    await flush();
+    expect(h.synth.cancelCalls).toBe(1);
+    expect(h.synth.spoken.map((u) => u.text)).toEqual([A, "Sentence B."]);
+    h.synth.spoken[1].onend?.();
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ["waiting for audio", { outcome: () => "hang" as const }],
+    ["playing a clip", {}],
+    ["speaking an utterance", { initialMode: "browser" as const }],
+  ])("stop while %s clears the watchdog", async (_name, opts) => {
+    const h = harness(opts);
+    h.player.enqueue(A);
+    await flush();
+    expect(vi.getTimerCount()).toBe(1);
+    h.player.stop();
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("normal endings clear the watchdog", async () => {
+    const h = harness();
+    h.player.enqueue(A);
+    await flush();
+    h.audios[0].onended!();
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+    const b = harness({ initialMode: "browser" });
+    b.player.enqueue(A);
+    await flush();
+    b.synth.spoken[0].onend?.();
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
