@@ -488,7 +488,7 @@ The client voice layer is split behind swappable interfaces so services can be r
 **Caveats (validate empirically before committing to the number):**
 - TTS is **sentence-chunked**, so tutor audio starts on the first *complete sentence*, **not** the first token — budget the sentence-generation time, not first-token time.
 - The conversation is **stateless** (full transcript re-sent each turn), so LM Studio re-processes a **growing prompt** every turn; first-sentence latency rises as the section lengthens.
-- `npm run voice:bench` (M5b) streams 3 fixed learner lines through LM Studio and Kokoro and prints ms to first delta / first sentence / total and Kokoro headers/body, with `estimate = 500 + first sentence + TTS headers` vs the 1500 ms target (exit 1 with a pointer to `docs/LOCAL_SETUP.md` if a service is down).
+- `npm run voice:bench` (M5b) streams 3 fixed learner lines through LM Studio and Kokoro and prints ms to first delta / first sentence / total and Kokoro headers/body, with `estimate = 500 + first sentence + TTS body` (the player waits for the whole clip before playing; TTS headers are informational) vs the 1500 ms target (exit 1 with the original cause and a pointer to `docs/LOCAL_SETUP.md` if a service is unreachable; other LM Studio failures print `LM Studio error: <message>`).
 - On the RX 9070 XT, inference runs on **Vulkan** (not ROCm) and Kokoro may run on **CPU** — both add latency. If the model can't fully fit 16 GB VRAM (see `docs/LOCAL_SETUP.md`), partial CPU offload slows first-token further.
 
 ## Operational Notes

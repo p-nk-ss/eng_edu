@@ -123,7 +123,9 @@ Loads `.env.local` (no DB). For 3 fixed learner lines with a synthetic B1 partne
 (`conversationPartnerPrompt`): measures time to first content delta, time to first complete sentence
 (splitter), total reply time; then Kokoro time for the first sentence (`synthesize`, bytes received);
 prints a table and the estimated "end of speech -> first audio" = 0.5 s STT allowance + first
-sentence + TTS, against the 1.5 s target. Unreachable service -> clear message, exit 1.
+sentence + full TTS body (the player waits for the whole clip before `play()`; TTS headers are an
+informational column), against the 1.5 s target. Unreachable service -> clear message with the
+original cause, exit 1; any other LM Studio failure prints "LM Studio error: <message>".
 
 ## Error handling
 

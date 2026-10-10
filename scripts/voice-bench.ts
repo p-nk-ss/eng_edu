@@ -3,15 +3,14 @@
  * measure time to first content delta / first complete sentence / total, then synthesize the first
  * sentence through Kokoro and measure time to response headers / full body. No DB, no secrets printed.
  *   npm run voice:bench
- * Estimate = 500 ms (STT finalize) + first sentence + Kokoro headers, against the 1500 ms target.
+ * Estimate = 500 ms (STT finalize) + first sentence + Kokoro full body (the player waits for the
+ * whole clip before play()), against the 1500 ms target; TTS headers are shown for information.
  */
 import { config as loadEnv } from "dotenv";
 
 loadEnv({ path: ".env" });
 loadEnv({ path: ".env.local", override: true });
 
-const STT_FINALIZE_MS = 500;
-const TARGET_MS = 1500;
 
 const LEARNER_LINES = [
   "Hi! I usually start my day by checking my emails and the bug reports.",
@@ -21,10 +20,10 @@ const LEARNER_LINES = [
 
 const INTRO = "Let's talk about your work. What does a typical day look like for you?";
 
-class LmUnavailableError extends Error {
-  constructor(cause?: unknown) {
-    super("Conversation partner (LM Studio) unreachable", { cause });
-    this.name = "LmUnavailableError";
+class LmFailure extends Error {
+  constructor(cause: unknown) {
+    super("Conversation partner (LM Studio) failed", { cause });
+    this.name = "LmFailure";
   }
 }
 
@@ -50,6 +49,7 @@ async function main() {
   const { conversationPartnerPrompt } = await import("../src/lib/prompts/conversationPartner");
   const { createSentenceSplitter } = await import("../src/lib/voice/sentences");
   const { synthesize, TtsUnavailableError } = await import("../src/lib/voice/kokoro");
+  const { STT_FINALIZE_MS, TARGET_MS, estimateMs } = await import("../src/lib/voice/benchReport");
 
   const rows: Row[] = [];
   const history: { role: "partner" | "learner"; text: string }[] = [{ role: "partner", text: INTRO }];
@@ -87,10 +87,10 @@ async function main() {
         }
       }
     } catch (e) {
-      throw new LmUnavailableError(e);
+      throw new LmFailure(e);
     }
     const total = performance.now() - t0;
-    if (firstDelta < 0) throw new LmUnavailableError(new Error("empty reply"));
+    if (firstDelta < 0) throw new LmFailure(new Error("empty reply"));
     if (firstSentenceAt < 0) {
       const rest = splitter.flush();
       firstSentence = rest[0] ?? reply.trim();
@@ -120,7 +120,7 @@ async function main() {
       ttsHeaders,
       ttsBody,
       bytes,
-      estimate: STT_FINALIZE_MS + firstSentenceAt + ttsHeaders,
+      estimate: estimateMs({ firstSentence: firstSentenceAt, ttsHeaders, ttsBody }),
     });
   }
 
@@ -135,19 +135,15 @@ async function main() {
   for (const r of rows) {
     const verdict = r.estimate <= TARGET_MS ? "OK" : "over";
     console.log(
-      `line ${r.line}: estimate = ${STT_FINALIZE_MS} + ${Math.round(r.firstSentence)} + ${Math.round(r.ttsHeaders)} = ${Math.round(r.estimate)} ms vs ${TARGET_MS} ms target -> ${verdict}`,
+      `line ${r.line}: estimate = ${STT_FINALIZE_MS} + ${Math.round(r.firstSentence)} + ${Math.round(r.ttsBody)} (TTS body) = ${Math.round(r.estimate)} ms vs ${TARGET_MS} ms target -> ${verdict}`,
     );
   }
 }
 
 main().catch(async (e) => {
-  if (e instanceof LmUnavailableError) {
-    console.error(
-      [
-        `LM Studio is unreachable at ${process.env.LOCAL_LLM_URL ?? "http://localhost:1234/v1"}.`,
-        "Start LM Studio, load the model, and enable the local server on :1234 - see docs/LOCAL_SETUP.md section 1.",
-      ].join("\n"),
-    );
+  if (e instanceof LmFailure) {
+    const { describeLmFailure } = await import("../src/lib/voice/benchReport");
+    console.error(describeLmFailure(e.cause, process.env.LOCAL_LLM_URL ?? "http://localhost:1234/v1"));
     process.exit(1);
   }
   if (e instanceof Error && e.name === "TtsUnavailableError") {
