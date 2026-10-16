@@ -15,7 +15,7 @@ const norm = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
 /** Quick per-turn check via the local model. One attempt, no retry; NEVER throws (any failure -> null). */
 export async function checkTurn(
   text: string,
-  ctx: { level: string; grammarFocus: string | null },
+  ctx: { level: string },
   deps: QuickFixDeps = {},
 ): Promise<QuickFix | null> {
   const run = deps.complete ?? ((args: CompleteArgs) => complete("conversation_check", args));
@@ -31,7 +31,7 @@ export async function checkTurn(
         resolve(null);
       }, timeoutMs);
     });
-    const request = run({ ...quickFixPrompt({ level: ctx.level, text, grammarFocus: ctx.grammarFocus }), signal: abort.signal });
+    const request = run({ ...quickFixPrompt({ level: ctx.level, text }), signal: abort.signal });
     request.catch(() => {}); // an aborted request rejects after the race is decided
     const raw = await Promise.race([request, timeout]);
     if (raw === null) return null;

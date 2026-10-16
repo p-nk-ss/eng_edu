@@ -38,12 +38,15 @@ Owner direction: **the lesson is centred on speaking; the written part is repeti
   `config/llm-roles.ts`, not overridable to Claude - same reasoning as `conversation`).
 - Prompt module `src/lib/prompts/quickFix.ts`: `quickFixSchema` =
   `{ fix: null | { original: string (1..200), corrected: string (1..200), note: string (1..80, <= 12 words) } }`,
-  `QUICK_FIX_LIMITS`, `quickFixPrompt({ level, text, grammarFocus: string | null })`. Rules in the
-  text: flag only a clear grammar or word-choice error that makes the sentence wrong; ignore style,
-  punctuation, capitalisation, contractions, filler words and spoken-register informality; at most
-  one fix (the most important); `original` = the wrong fragment as the learner wrote it, `corrected`
-  = the corrected fragment (or the corrected short sentence if the fragment is unclear); strict JSON;
-  `{ "fix": null }` when fine. Qwen thinking disabled (`/no_think`, as the partner prompt).
+  `QUICK_FIX_LIMITS`, `QUICK_FIX_EXAMPLES`, `quickFixPrompt({ level, text })` (no grammar focus: it
+  biased the model towards "fixing" correct sentences into the lesson's structure). Rules in the
+  text: at most ONE clear grammar or word-choice mistake (the one that matters most); the fix is the
+  SMALLEST change that makes the learner's own words correct (never rewrite, improve style or switch
+  to a more advanced tense); time words decide the tense (yesterday/ago -> past simple); ignore
+  punctuation, capitals, contractions, fillers, informal style and sound-alike spellings (speech
+  recognition); `{ "fix": null }` when correct or not completely sure; one line of JSON. Six few-shot
+  user/assistant pairs (three fixes, three correct sentences) precede the real text; every user turn
+  ends with `/no_think`; `maxTokens` 160.
 - `src/lib/conversation/quickFix.ts`: `checkTurn(text, ctx, deps) -> Promise<QuickFix | null>` -
   4 s timeout (`QUICK_FIX_TIMEOUT_MS = 4000`); any failure (timeout, HTTP, invalid JSON, schema,
   `original === corrected` case-insensitively) -> `null`. Never throws.

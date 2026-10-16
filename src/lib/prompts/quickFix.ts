@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CompleteArgs } from "../llm/types";
+import type { CompleteArgs, LlmMessage } from "../llm/types";
 
 export const QUICK_FIX_LIMITS = { text: 200, note: 80, noteWords: 12 } as const;
 const L = QUICK_FIX_LIMITS;
@@ -27,31 +27,45 @@ export const quickFixSchema = z.object({ fix: fixSchema.nullable() });
 export interface QuickFixInput {
   level: string;
   text: string;
-  grammarFocus: string | null;
 }
 
+/** Few-shot pairs: learner text -> the exact one-line JSON answer (each validates against quickFixSchema). */
+export const QUICK_FIX_EXAMPLES: [string, string][] = [
+  [
+    "yesterday I have went to the office",
+    '{"fix":{"original":"yesterday I have went","corrected":"yesterday I went","note":"With yesterday use past simple: went"}}',
+  ],
+  ["my brother work in a bank", '{"fix":{"original":"my brother work","corrected":"my brother works","note":"He or she takes -s in present simple"}}'],
+  [
+    "I did a big mistake in the report",
+    '{"fix":{"original":"did a big mistake","corrected":"made a big mistake","note":"We make a mistake, not do"}}',
+  ],
+  ["when I arrived the meeting had already started", '{"fix":null}'],
+  ["I have lived here since 2019 so I know the area", '{"fix":null}'],
+  ["yeah I'm gonna try it next week I guess", '{"fix":null}'],
+];
+
 function buildSystem(input: QuickFixInput): string {
-  const lines = [
-    `You check ONE sentence spoken or typed by a ${input.level} English learner during a casual conversation.`,
-    "Flag only a clear grammar or word-choice error that makes the sentence wrong.",
-    "IGNORE style, punctuation, capitalisation, contractions, filler words and informal spoken register.",
-    "Report at most one fix - the most important one.",
-    `"original" = the wrong fragment exactly as the learner wrote it (up to ${L.text} characters); "corrected" = the corrected fragment, or the corrected short sentence if the fragment is unclear (up to ${L.text} characters); "note" = why, in simple English, at most ${L.noteWords} words and ${L.note} characters.`,
-  ];
-  if (input.grammarFocus) lines.push(`Today's grammar focus is: ${input.grammarFocus}. Prefer a mistake related to it when there are several.`);
-  lines.push(
-    "The text often comes from speech recognition, so missing punctuation and capital letters are expected and are never a mistake.",
-    'If you are not sure it is a mistake, return {"fix":null}.',
-    'Return ONLY strict JSON, for example {"fix":{"original":"I goed","corrected":"I went","note":"Past simple of go is went"}}, or {"fix":null} when the sentence is fine. No prose, no markdown fences.',
-  );
-  return lines.join("\n");
+  return [
+    `You check what a ${input.level} English learner just said in a casual spoken conversation, like a kind teacher who only stops the learner for real mistakes.`,
+    "Find at most ONE clear grammar or word-choice mistake - the one that matters most. The message may have several sentences.",
+    "The fix is the SMALLEST change that makes the learner's own words correct: keep their meaning and every word that is already right. Never rewrite, never improve style, never switch to a more advanced tense.",
+    'Time words decide the tense: yesterday, last week, ago, in 2019 -> past simple ("I went"), never "have gone" or "had gone". A sentence that is already correct in any tense is correct.',
+    "IGNORE punctuation, capital letters, contractions, filler words (um, like, you know), informal spoken style and sound-alike spellings (there/their, to/too) - the text comes from speech recognition.",
+    'If the message is correct, or you are not completely sure, answer {"fix":null}.',
+    `"original" = the wrong words copied exactly from the message with 1-3 words around them (at most 8 words); "corrected" = the same words with only the mistake fixed; "note" = the rule in at most ${L.noteWords} simple words.`,
+    "Answer with ONE line of JSON only, exactly like the examples. No prose, no markdown.",
+  ].join("\n");
 }
+
+const learnerSaid = (text: string): string => `Learner said:\n${text}\n/no_think`;
 
 /** Per-turn quick fix (role `conversation_check`). Response: quickFixSchema. */
 export function quickFixPrompt(input: QuickFixInput): CompleteArgs {
-  return {
-    system: buildSystem(input),
-    messages: [{ role: "user", content: `Learner sentence:\n${input.text}\n/no_think` }],
-    maxTokens: 120,
-  };
+  const messages: LlmMessage[] = QUICK_FIX_EXAMPLES.flatMap(([said, json]): LlmMessage[] => [
+    { role: "user", content: learnerSaid(said) },
+    { role: "assistant", content: json },
+  ]);
+  messages.push({ role: "user", content: learnerSaid(input.text) });
+  return { system: buildSystem(input), messages, maxTokens: 160 };
 }

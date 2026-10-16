@@ -21,7 +21,7 @@ export interface TurnDeps {
   db?: ConversationDb;
   stream?: (args: CompleteArgs) => AsyncIterable<string>;
   /** Quick-fix check of the learner text (default: checkTurn, local model, 4 s timeout). */
-  check?: (text: string, ctx: { level: string; grammarFocus: string | null }) => Promise<QuickFix | null>;
+  check?: (text: string, ctx: { level: string }) => Promise<QuickFix | null>;
 }
 
 /** Single-flight guard: lessons with a turn in progress (from validation until the stream finishes). */
@@ -43,7 +43,7 @@ export function __resetInFlight(): void {
 export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {}): Promise<ReadableStream<Uint8Array>> {
   const db = deps.db ?? defaultDb();
   const provider = deps.stream ?? ((args: CompleteArgs) => llmStream("conversation", args));
-  const check = deps.check ?? ((t: string, ctx: { level: string; grammarFocus: string | null }) => checkTurn(t, ctx));
+  const check = deps.check ?? ((t: string, ctx: { level: string }) => checkTurn(t, ctx));
 
   const learnerText = text.trim();
   if (!learnerText || learnerText.length > MAX_TURN_CHARS) throw new TurnRejectedError("invalid");
@@ -75,7 +75,7 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
     // Quick fix (best effort, bounded by its own timeout): never fails the turn.
     let fix: QuickFix | null = null;
     try {
-      fix = await check(learnerText, { level: ctx.level, grammarFocus: ctx.grammar?.title ?? null });
+      fix = await check(learnerText, { level: ctx.level });
     } catch (e) {
       console.warn("conversation/turn: quick-fix check failed:", reason(e));
       fix = null;

@@ -290,7 +290,7 @@ describe("runTurn - quick fix header", () => {
   it("persists the learner turn, then checks it, then starts the partner; header first; fix stored on the learner turn", async () => {
     const { db, state } = await setup();
     const order: string[] = [];
-    const check = vi.fn(async (text: string, ctx: { level: string; grammarFocus: string | null }) => {
+    const check = vi.fn(async (text: string, ctx: { level: string }) => {
       order.push(`check:${state.turns.some((t) => t.role === "learner" && t.text === text)}`);
       void ctx;
       return FIX;
@@ -300,7 +300,7 @@ describe("runTurn - quick fix header", () => {
       return gen(["Oh", " nice."])();
     };
     const s = await runTurn("L1", " I work as nurse ", { db, stream, check });
-    expect(check).toHaveBeenCalledWith("I work as nurse", { level: "B1", grammarFocus: "Present Perfect" });
+    expect(check).toHaveBeenCalledWith("I work as nurse", { level: "B1" });
     expect(order).toEqual(["check:true", `stream:${JSON.stringify(FIX)}`]);
     const body = await readAll(s);
     const nl = body.indexOf("\n");
@@ -315,7 +315,7 @@ describe("runTurn - quick fix header", () => {
       async () => {
         throw new Error("boom");
       },
-      (text: string, ctx: { level: string; grammarFocus: string | null }) =>
+      (text: string, ctx: { level: string }) =>
         checkTurn(text, ctx, { complete: () => new Promise<string>(() => {}), timeoutMs: 5 }),
       async () => null,
     ];

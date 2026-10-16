@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { checkTurn } from "./quickFix";
 
-const ctx = { level: "B1", grammarFocus: null };
+const ctx = { level: "B1" };
 const fix = { original: "I goed", corrected: "I went", note: "Past simple of go is went" };
 const reply = (s: string) => async () => s;
 
@@ -62,12 +62,12 @@ describe("checkTurn", () => {
     };
     expect(await checkTurn("x", ctx, { complete })).toBeNull();
   });
-  it("passes level, text and focus into the prompt", async () => {
+  it("passes the level and the text (as the last message) into the prompt", async () => {
     const complete = vi.fn(async (_args: unknown) => '{"fix":null}');
-    await checkTurn("I goed", { level: "A2", grammarFocus: "Past simple" }, { complete: complete as never });
+    await checkTurn("I goed", { level: "A2" }, { complete: complete as never });
     const args = complete.mock.calls[0][0] as { system?: string; messages: { content: string }[] };
     expect(args.system).toContain("A2");
-    expect(args.system).toContain("Past simple");
-    expect(args.messages[0].content).toContain("I goed");
+    expect(args.system).not.toMatch(/focus/i);
+    expect(args.messages[args.messages.length - 1].content).toContain("I goed");
   });
 });

@@ -128,7 +128,7 @@ async function main() {
       turns.push({ id: `t${turns.length + 1}`, role: "learner", text });
       learnerTurns++;
 
-      const fix = await checkTurn(text, { level: SYNTHETIC.level, grammarFocus: SYNTHETIC.grammarTitle });
+      const fix = await checkTurn(text, { level: SYNTHETIC.level });
       console.log(fix ? `Quick fix: ${fix.original} -> ${fix.corrected} (${fix.note})` : "Quick fix: (no fix)");
 
       const args = conversationPartnerPrompt({
