@@ -256,9 +256,21 @@ Topic/vocab statuses advance based on performance. **Attribution is lesson-grain
 
 ## Lesson Structure
 
-A generated lesson plan contains these sections (order fixed):
+A generated lesson plan contains these sections, in the order the lesson player runs them (M5c: the warm-up conversation comes first, then the review block):
 
-1. **Review block** (5 min, M4b): **at most 3** reinforcement exercises, one per due `ErrorRecord`
+1. **Warm-up conversation** (5–10 min; text and voice): free chat on
+   the lesson's selected theme (see Curriculum). Tutor turns come from the **local LLM**
+   (`conversation` role) — natural partner replies only, **no corrections mid-flow**. Length is
+   turn-based, not time-based: target **10** learner turns, hard cap **14** - after the reply to the
+   10th learner turn the partner wraps up and "Finish & review" becomes primary; finishing any time
+   is allowed, but with fewer than **2** learner turns the section is marked `SKIPPED` (no analysis,
+   no errors). The section is **skippable** and **never blocks the lesson**: if the local LLM
+   (LM Studio) is unreachable the section is marked `UNAVAILABLE` on the first failed turn and the
+   learner can retry or skip; the lesson continues either way — this
+   **replaces** the old "local services gate lesson start" rule (see Operational Notes). When the
+   section ends (`POST /api/conversation/finish`), the transcript is analysed by Claude and a
+   **Conversation Review** is shown (see below).
+2. **Review block** (5 min, M4b): **at most 3** reinforcement exercises, one per due `ErrorRecord`
    (`nextReviewAt <= today`, most overdue first: `nextReviewAt` asc, then `createdAt`, then `id`;
    `status: MASTERED` errors are never selected), added **on top of** the written block. Written by
    Claude in the **same generation call** as the written exercises (`GenerationInputs.review`,
@@ -282,18 +294,6 @@ A generated lesson plan contains these sections (order fixed):
    error in place (see [Spaced repetition](#spaced-repetition-rules)) and never counts towards
    `writtenScore` or topic mastery (M4a), and never keeps a lesson resumable once the written block is
    otherwise complete.
-2. **Warm-up conversation** (5–10 min; **M5a: text only** — voice (STT/TTS) is M5b): free chat on
-   the lesson's selected theme (see Curriculum). Tutor turns come from the **local LLM**
-   (`conversation` role) — natural partner replies only, **no corrections mid-flow**. Length is
-   turn-based, not time-based: target **10** learner turns, hard cap **14** - after the reply to the
-   10th learner turn the partner wraps up and "Finish & review" becomes primary; finishing any time
-   is allowed, but with fewer than **2** learner turns the section is marked `SKIPPED` (no analysis,
-   no errors). The section is **skippable** and **never blocks the lesson**: if the local LLM
-   (LM Studio) is unreachable the section is marked `UNAVAILABLE` on the first failed turn and the
-   learner can retry or skip; the lesson continues either way — this
-   **replaces** the old "local services gate lesson start" rule (see Operational Notes). When the
-   section ends (`POST /api/conversation/finish`), the transcript is analysed by Claude and a
-   **Conversation Review** is shown (see below).
 3. **Written exercises** (10 min): 5–8 new exercises, a **mix of types** (see [Exercise Types](#exercise-types)). They practice the lesson's **deterministically selected** grammar focus + target vocab (Curriculum step 1) — Claude writes only the exercise *content*, not the focus. Objective types are checked locally; only translation/open-writing hit the LLM.
 4. **Speaking scenario** (5–10 min, **M6 — not yet built**): role-play with a goal ("You're in a job interview for a QA position — convince the interviewer", "Call a hotel and change your booking"). Tutor (local LLM) stays in character, **no corrections mid-scenario**. On section end, the same Claude transcript analysis + Conversation Review runs.
 5. **Wrap-up** (**M6 — not yet built**): user clicks "Finish lesson" → summary + next lesson plan generated and saved.
@@ -309,10 +309,14 @@ A generated lesson plan contains these sections (order fixed):
   `{"fix": {original, corrected, note} | null}` followed by a newline, then the partner text.
   The header is sent only after the partner's first delta, so an unreachable partner is still a
   clean `503`.
-- **Partner prompt rules.** React first to what the learner said (agree/disagree, short opinion or
-  own example); at most one question per reply and roughly every third reply none (a statement
-  that invites the learner to continue); stay on the thread; 2-4 short spoken sentences, plain
-  text; never correct, even if asked ("We'll review everything at the end"). A streaming
+- **Partner prompt rules.** Each reply has two parts: a reaction to what the learner said
+  (agree/disagree, own opinion or a short experience of its own - a colleague, not an interviewer),
+  then EITHER one short question about something the learner mentioned OR a statement about itself
+  the learner can answer. When the last two partner turns (the opening counts) both asked a
+  question, code tells the next reply to ask none. The lesson's grammar structure (title only) and
+  target words are background only: at most one per reply, most replies use none, never forced.
+  Stay on the thread; 2-4 short spoken sentences, plain text; never correct, even if asked
+  ("We'll review everything at the end"). A streaming
   one-question guard (`src/lib/conversation/oneQuestion.ts`) cuts any text after the first
   question as a safety net.
 - **Mic.** No silence auto-stop: the mic keeps listening while the learner thinks; only a 30 s
@@ -328,7 +332,7 @@ A generated lesson plan contains these sections (order fixed):
 (one per `(lessonId, mode)`, `status: ACTIVE | ANALYZED | SKIPPED | UNAVAILABLE`); its
 `ConversationTurn`s carry `sessionId` + `turnIndex` (0 = the partner's opening turn, learner/partner
 alternate after that). The real-time loop and the teaching feedback are split:
-- **Real-time loop (local LLM, `conversation` role):** each user turn → one streaming tutor reply (2–4 sentences, spoken register). The local LLM is a conversation partner **only**: it reacts first to what the user said, asks at most one question (about every third reply none) and steers toward the lesson's grammar topic + target vocab (injected into its system prompt), but performs **no corrections, grammar explanations, or teaching** — even if the user asks (it says the review comes at the end and keeps the conversation going); the app itself shows one quick fix per turn. Turns persist as `ConversationTurn` rows (`sessionId`, `turnIndex`) with `corrections` left NULL.
+- **Real-time loop (local LLM, `conversation` role):** each user turn → one streaming tutor reply (2–4 sentences, spoken register). The local LLM is a conversation partner **only**: it reacts to what the user said, then either asks one short question or ends with a statement about itself (no question at all after two question replies in a row), and keeps the lesson's grammar topic title + target vocab in the background (at most one per reply, injected into its system prompt), but performs **no corrections, grammar explanations, or teaching** — even if the user asks (it says the review comes at the end and keeps the conversation going); the app itself shows one quick fix per turn. Turns persist as `ConversationTurn` rows (`sessionId`, `turnIndex`) with `corrections` left NULL.
 - **Post-conversation analysis (Claude, `conversation_analysis` role):** triggered by
   `POST /api/conversation/finish {action: "review"}`, and only when at least **2** learner turns
   were exchanged (`MIN_TURNS_FOR_REVIEW`) — otherwise the session is marked `SKIPPED` with no LLM
@@ -347,8 +351,11 @@ alternate after that). The real-time loop and the teaching feedback are split:
   update to `ANALYZED`), so a concurrent second finish writes nothing; the session then stores the
   review payload and `endedAt` set; re-finishing an already `ANALYZED`/`SKIPPED` session just
   returns the stored state (idempotent). A failed analysis call throws (`502` from the route) and
-  writes nothing, so it can be retried. The UI shows a **Conversation Review** screen: transcript
-  with inline highlights (colour-coded by severity) + a summary of the top issues.
+  writes nothing, so it can be retried. The UI shows a compact **Conversation Review** (M5c): "What
+  to review" (the top issues), "Your sentences, fixed" (original -> corrected with the explanation
+  and a button to hear the correction), how many mistakes were added to the review list, and the full
+  annotated conversation (inline highlights, colour-coded by severity) collapsed under "Show full
+  conversation".
 
 ## Exercise Types
 
@@ -464,14 +471,14 @@ Every typed / accept-set field is compared after: trim → collapse internal whi
 All prompts (Claude **and** local-LLM) live in `/lib/prompts/` as typed template functions — no inline prompt strings in routes.
 
 - **Exercise generation** (Claude): system prompt must demand **strict JSON only** (no markdown fences, no preamble) and, for every exercise, emit the **type-specific content shape** from [Exercise Types](#exercise-types) — including the correct answer(s) and explanations — so all objective types can be checked by local code without an LLM call. Parse with fence-stripping fallback; validate with a per-type zod schema; on parse failure retry once, with a compact summary of the validation issues added to the retry prompt. Only `TRANSLATION` and `OPEN_WRITING` are checked by Claude at answer time. The generation prompt states every validator bound from the same shared constants the zod schemas and `checkExercise` enforce — all defined in `src/lib/lesson/exerciseSchemas.ts` (`OPEN_WRITING_WORDS`, `MCQ_OPTIONS`, `CLOZE_GAPS`, `CHOICE_OPTIONS`, `OPEN_CLOZE_GAPS`, `MATCH_PAIRS`, `EXPLAIN_LIMITS`) — so the limits Claude is told and the limits validation applies cannot drift apart.
-- **Conversation partner** (local LLM, `conversation` role): system prompt includes profile, current CEFR level, the lesson's grammar topic and target vocab (to steer toward), and instructs the model to reply as a **partner only** — 2–4 sentences, spoken register, react first to what the learner said, at most one question per reply (about every third reply has none), gently elicit the target structures/vocab. It must perform **no corrections, no grammar explanations, no teaching**, even if the user asks (deflect: "we'll review at the end" and continue the conversation).
+- **Conversation partner** (local LLM, `conversation` role): system prompt includes profile, current CEFR level, the lesson's grammar topic and target vocab (to steer toward), and instructs the model to reply as a **partner only** — 2–4 sentences, spoken register, react to what the learner said, then either one short question or a statement about itself (none after two question replies in a row), with the grammar topic title and target vocab kept in the background (at most one per reply). It must perform **no corrections, no grammar explanations, no teaching**, even if the user asks (deflect: "we'll review at the end" and continue the conversation).
 - **Conversation analysis** (Claude, `conversation_analysis` role): input = full section transcript (turns with ids) + the lesson's grammar-topic list (with ids) + profile + CEFR level. Output = **strict-JSON** findings array `{turnId, grammarTopicId?, original, corrected, explanation, category, severity}` where `severity ∈ minor|moderate|major` and `grammarTopicId` is chosen from the supplied list or `null` (empty array if clean). Fence-stripping fallback, zod validation, retry once.
 - **Lesson generation** (Claude): input = profile + **deterministically selected grammar topic, theme and vocab list (see Curriculum section)** + the exercise-type mix + last 3 lesson summaries + due ErrorRecords (from M4) + previous `nextPlan` (from M4). Output = structured JSON lesson plan. The prompt must instruct Claude to build all sections around the given topic/vocab, not introduce other grammar focuses, and must ask for plausible, real-word learner-error distractors (never invented forms) in choice exercises.
 
 ## Pages / UI
 
 - `/` - dashboard: streak (a day counts with **≥ 1 answered exercise, local time**; the streak ends today, or yesterday is marked "at risk" if today has no answer yet), today's lesson button, **syllabus progress per CEFR level** (e.g. "B2 grammar: 14/52 topics mastered", vocab known/total; grammar totals count only `teachable` topics) - each level line also shows "(n in progress)" after the grammar count and "(n learning)" after the vocab count when either is > 0, an **Errors** card ("N due today" / "Nothing due today", a bar per open category - group label, proportional fill, count - or "No open mistakes", a "See all mistakes" link to `/errors`), and a **Recently mastered** card (up to 5 most recently mastered grammar topics / words / mistakes, each with its kind and date, or "Nothing mastered yet."). The Errors/Recently mastered data (`getErrorStats`, `getRecentlyMastered`, `src/lib/errors/queries.ts`) loads sequentially after the existing loaders and renders "-" if the DB is unreachable (no crash).
-- `/lesson/[id]` — the lesson player. Opens on a **lesson intro screen** (learner level, a below-level note when the grammar focus is below the learner's level, the topic's description and example, the theme, target words for the lesson, a topic-progress line - e.g. "Lesson 2 on this topic - 0 of 3 good lessons (80%+) - last time 71%", or "One good lesson (80%+) masters this topic" for a below-level core topic (M4a), and, when the lesson has any (M4b), a line with the review count ("N review exercises") - and a Start button) - skipped and going straight to the first exercise once any exercise in the lesson has been answered (e.g. on reload). **M3d scope: written block only** (M4b adds the review block ahead of it; still no section stepper for warm-up/scenario) — one exercise card at a time, **the review block first** (M4b: `PlayerItem.section: "review" | "written"`, review items ordered before written, each written in plan order), a small label above the card ("Review - a mistake from an earlier lesson" for a review item, "New material" for a written one), a progress bar, Check → result panel → Next, and a results screen at the end listing both sections. Keys are never sent to the browser before an answer is recorded: the client only ever sees the key-free `ExerciseView` (see `src/lib/lesson/lessonView.ts`). Reloading the page resumes at the first unanswered exercise. `DICTATION` plays through the shared TTS player (Kokoro, browser `speechSynthesis` fallback; M5b). 404s for an unknown lesson id. The results screen lists a short prompt excerpt per exercise (`viewExcerpt`, `src/lib/lesson/lessonView.ts`) — never the `DICTATION` sentence, which stays secret. **Enter** checks the current card's answer on every card (in the translation/writing textareas, **Ctrl/Cmd+Enter** submits, so plain Enter still inserts a newline); the verdict is announced through the result panel's status region; `mcq` per-option rationales are revealed only after grading, alongside the verdict. The warm-up conversation panel has voice controls (M5b: mic button, "Listening..." indicator, sound toggle, Replay per partner bubble, Partner/Voice/Mic indicators). Later milestones add: stepper through sections; **Conversation Review** screen after each conversation section (transcript with inline correction highlights + top-issues summary).
+- `/lesson/[id]` — the lesson player. Opens on a **lesson intro screen** (learner level, a below-level note when the grammar focus is below the learner's level, the topic's description and example, the theme, target words for the lesson, a topic-progress line - e.g. "Lesson 2 on this topic - 0 of 3 good lessons (80%+) - last time 71%", or "One good lesson (80%+) masters this topic" for a below-level core topic (M4a), and, when the lesson has any (M4b), a line with the review count ("N review exercises") - and a Start button) - skipped and going straight to the first exercise once any exercise in the lesson has been answered (e.g. on reload). After the intro the **warm-up conversation** runs first (M5c; skippable, never blocks), followed by its compact Conversation Review, then the exercises — one exercise card at a time, **the review block before the written block** (M4b: `PlayerItem.section: "review" | "written"`, review items ordered before written, each written in plan order), a small label above the card ("Review - a mistake from an earlier lesson" for a review item, "New material" for a written one), a progress bar, Check → result panel → Next, and a results screen at the end listing both sections. Keys are never sent to the browser before an answer is recorded: the client only ever sees the key-free `ExerciseView` (see `src/lib/lesson/lessonView.ts`). Reloading the page resumes at the first unanswered exercise. `DICTATION` plays through the shared TTS player (Kokoro, browser `speechSynthesis` fallback; M5b). 404s for an unknown lesson id. The results screen lists a short prompt excerpt per exercise (`viewExcerpt`, `src/lib/lesson/lessonView.ts`) — never the `DICTATION` sentence, which stays secret. **Enter** checks the current card's answer on every card (in the translation/writing textareas, **Ctrl/Cmd+Enter** submits, so plain Enter still inserts a newline); the verdict is announced through the result panel's status region; `mcq` per-option rationales are revealed only after grading, alongside the verdict. The warm-up conversation panel has voice controls (M5b: mic button, "Listening..." indicator, sound toggle, Replay per partner bubble, Partner/Voice/Mic indicators). M6 adds the speaking scenario (with the same compact Conversation Review after it) and the wrap-up.
 - `/lesson` — redirects to the resumable lesson (`findResumableLessonId`); otherwise offers a "Start today's lesson" button.
 - `/errors` - **read-only** mistake log (no "practise now" action; practice happens in lessons). Server-rendered, filters in the URL (`?status=open|mastered|all&category=<group>|all`, counts shown on each filter link, unknown values fall back to `open`/`all`). Each card shows: title (grammar topic title, or the category humanised, e.g. "Translation - meaning"), category group, status (icon + text: New / Reviewing / Mastered), "N of 3 correct in a row", due label (`formatDay`-based: "Overdue since 27 Sep" / "Due today" / "Due tomorrow" / "In N days" / "Mastered"), "First seen <date>", up to 5 example "given -> expected" lines, and a review history (date + correct/wrong icon + text per attempt, or "No reviews yet"). Empty list -> "No mistakes here yet."
 - `/history` — past lessons with summaries

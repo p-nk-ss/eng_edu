@@ -113,7 +113,7 @@ The conversation partner runs on **LM Studio**'s OpenAI-compatible server.
 3. Confirm **streaming** is supported (it is, via `"stream": true`).
 
 `LOCAL_LLM_URL` → `http://localhost:1234/v1`, `LOCAL_LLM_MODEL` → the model id shown in LM Studio
-(e.g. `qwen3-14b`).
+(`qwen/qwen3-14b`).
 
 > **`LOCAL_LLM_MODEL` must equal the LM Studio identifier exactly: `qwen/qwen3-14b`.** If it differs,
 > LM Studio JIT-loads a second copy of the model (24 GB > 16 GB VRAM) and everything crawls.
@@ -126,9 +126,8 @@ Use a ready-made **kokoro-fastapi** service (wraps Kokoro-82M with an HTTP + str
 
 ### Option A - portable install in `.kokoro/` (recommended, nothing installed system-wide)
 
-Everything lives in the git-ignored `.kokoro/` folder (Python 3.12 required):
+Everything lives in the git-ignored `.kokoro/` folder (Python 3.12 required).
 
-```powershell
 Run from the project root in PowerShell:
 
 ```powershell
@@ -140,7 +139,7 @@ $env:UV_CACHE_DIR = "$PWD\.kokoro\cache\uv"; $env:VIRTUAL_ENV = "$PWD\.kokoro\ve
 Push-Location .kokoro\Kokoro-FastAPI; ..\venv\Scripts\uv.exe pip install -e ".[cpu]"; ..\venv\Scripts\python.exe docker\scripts\download_model.py --output api\src\models\v1_0; Pop-Location
 # espeak-ng 1.52.0: extract the MSI into .kokoro\espeak without installing it
 Invoke-WebRequest https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi -OutFile .kokoro\espeak-ng.msi
-msiexec /a "$PWD\.kokoro\espeak-ng.msi" /qn TARGETDIR="$PWD\.kokoro\espeak"
+Start-Process msiexec -Wait -ArgumentList '/a', "`"$PWD\.kokoro\espeak-ng.msi`"", '/qn', "TARGETDIR=`"$PWD\.kokoro\espeak`""
 ```
 
 Start it (from the project root) with these environment variables; calling the venv's python

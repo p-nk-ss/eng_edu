@@ -88,7 +88,7 @@ export class LocalProvider implements Provider {
 
   constructor(
     private readonly url = process.env.LOCAL_LLM_URL ?? "http://localhost:1234/v1",
-    private readonly model = process.env.LOCAL_LLM_MODEL ?? "qwen3-14b",
+    private readonly model = process.env.LOCAL_LLM_MODEL ?? "qwen/qwen3-14b",
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly timeouts: LocalTimeouts = { firstDeltaMs: FIRST_DELTA_TIMEOUT_MS, idleMs: IDLE_TIMEOUT_MS },
   ) {}
