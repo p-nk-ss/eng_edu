@@ -99,7 +99,8 @@ The conversation partner runs on **LM Studio**'s OpenAI-compatible server.
    > choice here. `Q4_K_M` (~9 GB) or an 8B model are lighter/faster alternatives if you want more
    > VRAM headroom.
 3. Load the model with **all layers offloaded to GPU** (14B/Q6 fits whole) and set **Context
-   Length to 8192** (up to 16384). Don't push context to 32k+: the 14B KV-cache is ~160 KB/token,
+   Length to 8192** (CLI: `lms load qwen/qwen3-14b --gpu max -c 8192 --parallel 1`; partial offload
+   dropped speed from ~48 to ~10 tok/s, and `--parallel 1` avoids splitting the context) (up to 16384). Don't push context to 32k+: the 14B KV-cache is ~160 KB/token,
    so a large context spills out of 16 GB into CPU offload and blows the latency budget
    (see `SPEC.md` §Voice Stack). Optionally set **KV cache quantization → Q8_0** for more context
    at the same VRAM. On the **RX 9070 XT**, LM Studio uses a **Vulkan** runtime by default on
@@ -113,13 +114,47 @@ The conversation partner runs on **LM Studio**'s OpenAI-compatible server.
 `LOCAL_LLM_URL` → `http://localhost:1234/v1`, `LOCAL_LLM_MODEL` → the model id shown in LM Studio
 (e.g. `qwen3-14b`).
 
+> **`LOCAL_LLM_MODEL` must equal the LM Studio identifier exactly: `qwen/qwen3-14b`.** If it differs,
+> LM Studio JIT-loads a second copy of the model (24 GB > 16 GB VRAM) and everything crawls.
+
 ---
 
 ## 2. Kokoro TTS — local streaming speech
 
 Use a ready-made **kokoro-fastapi** service (wraps Kokoro-82M with an HTTP + streaming API).
 
-### Option A — Docker (recommended)
+### Option A - portable install in `.kokoro/` (recommended, nothing installed system-wide)
+
+Everything lives in the git-ignored `.kokoro/` folder (Python 3.12 required):
+
+```powershell
+git clone https://github.com/remsky/Kokoro-FastAPI .kokoro/Kokoro-FastAPI
+py -3.12 -m venv .kokoro/venv
+.kokoro/venv/Scripts/python -m pip install uv
+# CPU build, caches kept inside .kokoro/cache
+cd .kokoro/Kokoro-FastAPI
+uv pip install -e ".[cpu]"
+# espeak-ng 1.52.0: extract the MSI without installing it
+msiexec /a espeak-ng.msi /qn TARGETDIR=<project>.kokoroespeak
+# model weights
+python docker/scripts/download_model.py --output api/src/models/v1_0
+```
+
+Start it (from `.kokoro/Kokoro-FastAPI`, with the venv active) with these environment variables:
+
+```powershell
+$env:PHONEMIZER_ESPEAK_LIBRARY = "<project>.kokoroespeakeSpeak NGlibespeak-ng.dll"
+$env:ESPEAK_DATA_PATH = "<project>.kokoroespeakeSpeak NGespeak-ng-data"
+$env:PYTHONUTF8 = "1"; $env:USE_GPU = "false"
+$env:PROJECT_ROOT = (Get-Location).Path
+$env:PYTHONPATH = "$env:PROJECT_ROOT;$env:PROJECT_ROOTapi"
+$env:MODEL_DIR = "src/models"; $env:VOICES_DIR = "src/voices/v1_0"
+python -m uvicorn api.src.main:app --host 127.0.0.1 --port 8880
+```
+
+On CPU Kokoro synthesises a sentence in ~0.7-1.1 s; measured end-to-end voice latency is ~2.1 s.
+
+### Option B - Docker (alternative)
 ```powershell
 # GPU image (see the kokoro-fastapi repo for the current tag)
 docker run -d --name kokoro -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:latest
@@ -130,7 +165,7 @@ docker run -d --name kokoro -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:lates
 > docker run -d --name kokoro -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest
 > ```
 
-### Option B — pip / local Python
+### Option C - plain pip / local Python
 ```powershell
 git clone https://github.com/remsky/Kokoro-FastAPI
 cd Kokoro-FastAPI
@@ -172,7 +207,7 @@ Put these in `.env.local` at the project root:
 | `ANTHROPIC_API_KEY` | *(unset)* | **Leave unset.** Only set (with `LLM_ROLE_*=api`) for the direct-API fallback. |
 | `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5432/english_trainer` | Local PostgreSQL (see §0b). |
 | `LOCAL_LLM_URL` | `http://localhost:1234/v1` | LM Studio server. |
-| `LOCAL_LLM_MODEL` | `qwen3-14b` | Model id as shown in LM Studio. |
+| `LOCAL_LLM_MODEL` | `qwen/qwen3-14b` | Must equal the LM Studio identifier (see section 1). |
 | `KOKORO_URL` | `http://localhost:8880` | Kokoro TTS service. |
 | `KOKORO_VOICE` | `af_heart` | Optional. Kokoro voice id. |
 | `KOKORO_SPEED` | `1` | Optional. Speech speed multiplier. |
@@ -203,7 +238,7 @@ lesson plan means the subscription path works.
 ```powershell
 curl http://localhost:1234/v1/chat/completions `
   -H "Content-Type: application/json" `
-  -d '{ "model": "qwen3-14b", "stream": true, "messages": [{"role":"user","content":"Say hi in one short sentence."}] }'
+  -d '{ "model": "qwen/qwen3-14b", "stream": true, "messages": [{"role":"user","content":"Say hi in one short sentence."}] }'
 ```
 Expect a stream of `data:` chunks ending in `[DONE]`.
 

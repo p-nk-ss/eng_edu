@@ -61,6 +61,8 @@ describe("ConversationReview", () => {
     const details = container.querySelector("details")!;
     expect(details).not.toHaveAttribute("open");
     expect(within(details).getByText("Show full conversation")).toBeInTheDocument();
+    expect(details.querySelector("summary svg")).toHaveAttribute("aria-hidden", "true");
+    expect(details).toHaveClass("group");
     const marks = Array.from(details.querySelectorAll("mark")).map((m) => m.textContent);
     expect(marks).toEqual(["goed", "very busy week"]);
     expect(details.querySelector("mark")).toHaveClass("text-danger");

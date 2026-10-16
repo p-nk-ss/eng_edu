@@ -156,6 +156,13 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     auto-sent; `GET /api/health` + Partner/Voice/Mic indicators; dictation through the same player;
     `npm run voice:bench`. Nothing blocks the lesson. See
     `docs/superpowers/specs/2026-10-04-m5b-voice-design.md`.
+  - **M5c** ✅ - conversation quality: lesson order intro -> warm-up -> review -> written; app-side quick fix
+    per learner turn (`conversation_check` role, local model, 4 s timeout; turn stream = JSON header line
+    + partner text; the partner itself never corrects); partner prompt rewritten (react first, at most one
+    question, streaming one-question guard); limits 10 target / 14 max turns; mic without silence
+    auto-stop (30 s idle safety, transparent restarts, beep + "Mic stopped - tap to continue"); compact
+    review with the full conversation collapsed; portable Kokoro in `.kokoro/`; `conversation:try` shows
+    quick fixes. See `docs/superpowers/specs/2026-10-10-m5c-conversation-quality-design.md`.
   - **M5 complete.**
 - M6 Scenarios + wrap-up.
 
@@ -166,6 +173,6 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
   `next build` only type-checks app files (not tests). Type bugs hide otherwise.
 - Every commit message ends with:
   `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`
-- Work happens on a feature branch per milestone, never on `main` - currently `feature/m5b-voice`.
+- Work happens on a feature branch per milestone, never on `main` - currently `feature/m5c-conversation-quality`.
   `main` holds finished milestones.
 - `ANTHROPIC_API_KEY` must stay **unset** (or Agent SDK bills pay-per-token instead of the Max credit).

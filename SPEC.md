@@ -45,6 +45,7 @@ Roles map to providers in `config/llm-roles.ts`, each **individually overridable
 | `conversation` | `LocalProvider` | streaming |
 | `lesson_generation` | `AgentSDKProvider` | buffered |
 | `conversation_analysis` | `AgentSDKProvider` | buffered |
+| `conversation_check` | `LocalProvider` | buffered (M5c quick fix, one attempt, 4 s timeout) |
 | `writing_feedback` | `AgentSDKProvider` | buffered |
 | `translation_check` | `AgentSDKProvider` | buffered |
 
@@ -284,8 +285,8 @@ A generated lesson plan contains these sections (order fixed):
 2. **Warm-up conversation** (5–10 min; **M5a: text only** — voice (STT/TTS) is M5b): free chat on
    the lesson's selected theme (see Curriculum). Tutor turns come from the **local LLM**
    (`conversation` role) — natural partner replies only, **no corrections mid-flow**. Length is
-   turn-based, not time-based: target **8** learner turns, hard cap **12** — after the reply to the
-   8th learner turn the partner wraps up and "Finish & review" becomes primary; finishing any time
+   turn-based, not time-based: target **10** learner turns, hard cap **14** - after the reply to the
+   10th learner turn the partner wraps up and "Finish & review" becomes primary; finishing any time
    is allowed, but with fewer than **2** learner turns the section is marked `SKIPPED` (no analysis,
    no errors). The section is **skippable** and **never blocks the lesson**: if the local LLM
    (LM Studio) is unreachable the section is marked `UNAVAILABLE` on the first failed turn and the
@@ -297,8 +298,32 @@ A generated lesson plan contains these sections (order fixed):
 4. **Speaking scenario** (5–10 min, **M6 — not yet built**): role-play with a goal ("You're in a job interview for a QA position — convince the interviewer", "Call a hotel and change your booking"). Tutor (local LLM) stays in character, **no corrections mid-scenario**. On section end, the same Claude transcript analysis + Conversation Review runs.
 5. **Wrap-up** (**M6 — not yet built**): user clicks "Finish lesson" → summary + next lesson plan generated and saved.
 
-**Implementation status (M5a):** the lesson player currently runs 1→2→3 (review → warm-up →
-written) then a results screen; the scenario (4) and wrap-up (5) ship in M6.
+**M5c lesson order and conversation quality.** The player runs intro -> warm-up -> review -> written
+-> results (the conversation comes first; the review block moved after it). Conversation rules:
+
+- **Quick fix (the app, not the partner).** Before the partner reply the app runs a quick check of
+  the learner turn (`conversation_check` role, local model, one attempt, 4 s timeout, never throws;
+  any failure means no fix). At most **one** spoken quick fix per turn is shown/voiced; the partner
+  itself still **never corrects**. A quick fix is stored on the learner turn (`quickFix`).
+- **Turn stream format.** `POST /api/conversation/turn` streams a JSON header line
+  `{"fix": {original, corrected, note} | null}` followed by a newline, then the partner text.
+  The header is sent only after the partner's first delta, so an unreachable partner is still a
+  clean `503`.
+- **Partner prompt rules.** React first to what the learner said (agree/disagree, short opinion or
+  own example); at most one question per reply and roughly every third reply none (a statement
+  that invites the learner to continue); stay on the thread; 2-4 short spoken sentences, plain
+  text; never correct, even if asked ("We'll review everything at the end"). A streaming
+  one-question guard (`src/lib/conversation/oneQuestion.ts`) cuts any text after the first
+  question as a safety net.
+- **Mic.** No silence auto-stop: the mic keeps listening while the learner thinks; only a 30 s
+  idle safety stops it. Recognition restarts are transparent (interim words survive). When the mic
+  stops by itself a beep plays and the hint "Mic stopped - tap to continue" is shown.
+- **Compact review.** The Conversation Review lists "Your sentences, fixed" (original -> corrected,
+  explanation, hear the correction), what to review, and how many mistakes were added; the full
+  annotated conversation sits in a collapsed "Show full conversation" disclosure.
+
+**Implementation status (M5a):** the lesson player ran 1→2→3 (review → warm-up →
+written; superseded by the M5c order above) then a results screen; the scenario (4) and wrap-up (5) ship in M6.
 
 **Conversation Review (both warm-up and scenario).** State lives in a `ConversationSession` row
 (one per `(lessonId, mode)`, `status: ACTIVE | ANALYZED | SKIPPED | UNAVAILABLE`); its
@@ -417,9 +442,9 @@ Every typed / accept-set field is compared after: trim → collapse internal whi
     lesson, or a lesson plan with no warm-up framing.
   - `POST /api/conversation/turn` `{lessonId, text}` — one learner turn; the server persists it, then
     streams the `conversation` role's reply (LocalProvider/LM Studio) back as a `text/plain` stream of
-    deltas (no TTS/sentence-chunking yet — that lands with voice in M5b), and persists the completed
+    deltas (preceded by the M5c JSON header line - see above; sentence chunking is client-side since M5b), and persists the completed
     partner turn when the stream ends. `400` empty/too-long text (`MAX_TURN_CHARS = 600`); `404`
-    unknown lesson; `409` the session is closed (already finished) or already **12** learner turns
+    unknown lesson; `409` the session is closed (already finished) or already **14** learner turns
     (`MAX_TURNS`), or a turn is already streaming for this lesson (single-flight); `503`
     `{error:"partner_unavailable"}` when LM Studio fails before its first delta (the learner turn is
     then removed, so a retry does not duplicate it; a failure *after* partial output instead ends the

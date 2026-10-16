@@ -1,18 +1,20 @@
 /**
- * Live tool for M5a: hold a short terminal warm-up conversation against LM Studio for a synthetic
+ * Live tool for M5a/M5c: hold a short terminal warm-up conversation against LM Studio for a synthetic
  * lesson input (no DB writes), then run ONE post-conversation analysis call (Claude) and print the
  * findings.
  *   npm run conversation:try
- * Type learner lines at the "You:" prompt (up to 3 turns), or type /end to stop early.
+ * Type learner lines at the "You:" prompt (up to 3 turns), or type /end to stop early. Piped input works.
+ * Before each partner reply the quick fix for the learner line is shown (the same check the app runs).
  */
 import * as readline from "node:readline";
 import { config as loadEnv } from "dotenv";
 import type { CompleteArgs } from "../src/lib/llm/types";
+import { createOneQuestionGuard } from "../src/lib/conversation/oneQuestion";
 
 loadEnv({ path: ".env" });
 loadEnv({ path: ".env.local", override: true });
 
-/** This script's own learner-turn cap (independent of the app's TARGET_TURNS=8 / MAX_TURNS=12). */
+/** This script's own learner-turn cap (independent of the app's TARGET_TURNS=10 / MAX_TURNS=14). */
 const MAX_SCRIPT_TURNS = 3;
 
 const SYNTHETIC = {
@@ -20,10 +22,6 @@ const SYNTHETIC = {
   interests: "IT, QA, gaming",
   theme: "work",
   intro: "Let's talk about your work. What does a typical day look like for you?",
-  questions: [
-    "What do you usually do first when you start work?",
-    "What is the most interesting part of your job right now?",
-  ],
   grammarId: "g1",
   grammarTitle: "Past Perfect (had done)",
   grammarDescription: "an action completed before another past action",
@@ -44,27 +42,10 @@ class LmUnavailableError extends Error {
   }
 }
 
-/** Resolves to the next line, or null once stdin closes with no more input (EOF / nothing typed). */
-function askLine(rl: readline.Interface, prompt: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    let settled = false;
-    rl.question(prompt, (line) => {
-      if (settled) return;
-      settled = true;
-      resolve(line);
-    });
-    rl.once("close", () => {
-      if (settled) return;
-      settled = true;
-      resolve(null);
-    });
-  });
-}
-
 /**
- * Streams the partner's reply to stdout. Failure before the first delta is reported as
- * LmUnavailableError (unreachable LM Studio); a failure after partial output is treated as a
- * dropped connection - the partial reply is kept and the turn continues.
+ * Streams the partner's reply to stdout (through the one-question guard). Failure before the first
+ * delta is reported as LmUnavailableError (unreachable LM Studio); a failure after partial output is
+ * treated as a dropped connection - the partial reply is kept and the turn continues.
  */
 async function streamPartnerReply(
   streamFn: (args: CompleteArgs) => AsyncIterable<string>,
@@ -79,9 +60,18 @@ async function streamPartnerReply(
     throw new LmUnavailableError(e);
   }
 
-  let reply = first.value;
-  process.stdout.write(reply);
-  while (true) {
+  const guard = createOneQuestionGuard();
+  let reply = "";
+  let stopped = false;
+  const emit = (delta: string): void => {
+    const r = guard.push(delta);
+    process.stdout.write(r.text);
+    reply += r.text;
+    if (r.done) stopped = true;
+  };
+
+  emit(first.value);
+  while (!stopped) {
     let next: IteratorResult<string>;
     try {
       next = await iterator.next();
@@ -90,8 +80,12 @@ async function streamPartnerReply(
       break;
     }
     if (next.done) break;
-    process.stdout.write(next.value);
-    reply += next.value;
+    emit(next.value);
+  }
+  if (!stopped) {
+    const rest = guard.flush();
+    process.stdout.write(rest);
+    reply += rest;
   }
   return reply;
 }
@@ -102,25 +96,37 @@ async function main() {
   const { stream, completeJson } = await import("../src/lib/llm");
   const { conversationPartnerPrompt } = await import("../src/lib/prompts/conversationPartner");
   const { conversationAnalysisPrompt, conversationAnalysisSchema } = await import("../src/lib/prompts/conversationAnalysis");
+  const { checkTurn } = await import("../src/lib/conversation/quickFix");
   const { MIN_TURNS_FOR_REVIEW, shouldWrapUp } = await import("../src/lib/conversation/rules");
 
   const turns: Turn[] = [{ id: "t1", role: "partner", text: SYNTHETIC.intro }];
   console.log(`Partner: ${SYNTHETIC.intro}\n`);
   console.log(`(up to ${MAX_SCRIPT_TURNS} learner turns - type /end to stop early)\n`);
 
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const interactive = Boolean(process.stdin.isTTY);
+  const prompt = (): void => {
+    if (interactive) process.stdout.write("You: ");
+  };
+  const rl = readline.createInterface({ input: process.stdin });
   let learnerTurns = 0;
 
   try {
-    while (learnerTurns < MAX_SCRIPT_TURNS) {
-      const line = await askLine(rl, "You: ");
-      if (line === null) break;
+    prompt();
+    // An async line iterator (not rl.question) so piped input works and EOF just ends the loop.
+    for await (const line of rl) {
       const text = line.trim();
-      if (!text) continue;
+      if (!text) {
+        prompt();
+        continue;
+      }
+      if (!interactive) console.log(`You: ${text}`);
       if (text.toLowerCase() === "/end") break;
 
       turns.push({ id: `t${turns.length + 1}`, role: "learner", text });
       learnerTurns++;
+
+      const fix = await checkTurn(text, { level: SYNTHETIC.level, grammarFocus: SYNTHETIC.grammarTitle });
+      console.log(fix ? `Quick fix: ${fix.original} -> ${fix.corrected} (${fix.note})` : "Quick fix: (no fix)");
 
       const args = conversationPartnerPrompt({
         level: SYNTHETIC.level,
@@ -137,6 +143,9 @@ async function main() {
       const reply = await streamPartnerReply((a) => stream("conversation", a), args);
       console.log("\n");
       turns.push({ id: `t${turns.length + 1}`, role: "partner", text: reply });
+
+      if (learnerTurns >= MAX_SCRIPT_TURNS) break;
+      prompt();
     }
   } finally {
     rl.close();

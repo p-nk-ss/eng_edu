@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Volume2 } from "lucide-react";
+import { ArrowRight, ChevronRight, Volume2 } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import type { WarmupState } from "@/lib/conversation/session";
 import type { ConversationFinding, Severity } from "@/lib/prompts/conversationAnalysis";
@@ -132,8 +132,11 @@ export function ConversationReview({ state, onContinue, speak }: {
 
       {review && fixes.length > 0 && <p className="font-semibold">{addedLine(review.errorsAdded)}</p>}
 
-      <details className="rounded-xl border border-border p-3">
-        <summary className="flex min-h-11 cursor-pointer items-center font-semibold">Show full conversation</summary>
+      <details className="group rounded-xl border border-border p-3">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
+          <ChevronRight size={16} aria-hidden className="shrink-0 motion-safe:transition-transform group-open:rotate-90" />
+          Show full conversation
+        </summary>
         <ol aria-label="Your conversation" className="mt-3 flex flex-col gap-3">
           {state.turns.map((t) => {
             if (t.role === "partner") {
