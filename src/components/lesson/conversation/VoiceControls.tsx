@@ -7,16 +7,22 @@ import type { Health, SttState } from "./useVoice";
 const ICON_BTN =
   "flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-border bg-surface px-3 text-foreground enabled:hover:bg-surface-2 disabled:opacity-40";
 
-/** Tap to start, tap again to stop. Pressed while listening. */
+export const LISTENING_LABEL = "Listening... tap to stop";
+export const MIC_STOPPED_HINT = "Mic stopped - tap to continue";
+
+/**
+ * Tap to start, tap again to stop. Pressed while listening: a solid ring (visible with reduced
+ * motion too) plus a pulse only under motion-safe.
+ */
 export function MicButton({ listening, disabled, onClick }: { listening: boolean; disabled: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
-      aria-label={listening ? "Stop speaking" : "Start speaking"}
+      aria-label={listening ? LISTENING_LABEL : "Start speaking"}
       aria-pressed={listening}
       disabled={disabled}
       onClick={onClick}
-      className={`${ICON_BTN} ${listening ? "border-primary text-primary" : ""}`}
+      className={`${ICON_BTN} ${listening ? "border-primary text-primary ring-2 ring-primary ring-offset-2 ring-offset-surface motion-safe:animate-pulse" : ""}`}
     >
       {listening ? <Square size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
     </button>
@@ -31,23 +37,45 @@ const STT_HINTS: Partial<Record<SttState, string>> = {
   failed: "Speech recognition failed - try again or type",
 };
 
-/** "Listening..." while the mic is on; otherwise the reason the mic can't be used, if any. */
-export function MicHint({ listening, sttState }: { listening: boolean; sttState: SttState }) {
+/** The recognised text so far, shown above the input while the mic is on. */
+export function HearingLine({ text }: { text: string }) {
+  return (
+    <p aria-live="polite" className="text-sm text-muted-foreground">
+      Hearing: {text || "..."}
+    </p>
+  );
+}
+
+/**
+ * The listening label while the mic is on; otherwise "Mic stopped" when it stopped by itself, and
+ * the reason the mic can't be used, if any.
+ */
+export function MicHint({ listening, stopped, sttState }: { listening: boolean; stopped: boolean; sttState: SttState }) {
   if (listening) {
     return (
       <p className="flex items-center gap-2 text-sm font-semibold text-primary">
         <Mic size={16} className="motion-safe:animate-pulse" aria-hidden />
-        Listening...
+        {LISTENING_LABEL}
       </p>
     );
   }
   const hint = STT_HINTS[sttState];
-  if (!hint) return null;
+  if (!hint && !stopped) return null;
   return (
-    <p className="flex items-center gap-2 text-sm text-warning">
-      <MicOff size={16} aria-hidden />
-      {hint}
-    </p>
+    <>
+      {stopped && (
+        <p role="status" className="flex items-center gap-2 text-sm font-semibold text-warning">
+          <MicOff size={16} aria-hidden />
+          {MIC_STOPPED_HINT}
+        </p>
+      )}
+      {hint && (
+        <p className="flex items-center gap-2 text-sm text-warning">
+          <MicOff size={16} aria-hidden />
+          {hint}
+        </p>
+      )}
+    </>
   );
 }
 

@@ -136,7 +136,9 @@ export function createWebSpeechInput(
         clearGrace();
         if (rec) detach(rec);
         active = null;
-        h.onFinal(finalsText());
+        // A trailing interim no final replaced is still the learner's words: commit it once
+        // (lastInterim is reset by every result event that finalises it, and by each restart).
+        h.onFinal(join(finalsText(), lastInterim));
         h.onEnd(reason);
       };
       const fail = (kind: SttError) => {

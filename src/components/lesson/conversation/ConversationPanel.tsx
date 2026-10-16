@@ -1,13 +1,14 @@
 "use client";
 
-import { Loader2, RotateCcw, Send, WifiOff } from "lucide-react";
+import { Lightbulb, Loader2, RotateCcw, Send, WifiOff } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { WarmupState } from "@/lib/conversation/session";
+import type { QuickFix } from "@/lib/prompts/quickFix";
 import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS } from "@/lib/conversation/rules";
 import { ConversationReview } from "./ConversationReview";
 import { useConversation } from "./useConversation";
 import { sttUnavailable, useVoice, type VoiceDeps } from "./useVoice";
-import { MicButton, MicHint, ServiceIndicators, SoundToggle } from "./VoiceControls";
+import { HearingLine, MicButton, MicHint, ServiceIndicators, SoundToggle } from "./VoiceControls";
 
 const SECONDARY_BTN =
   "flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-5 py-3 font-display font-bold text-foreground enabled:hover:bg-surface-2 disabled:opacity-40";
@@ -18,11 +19,32 @@ const PRIMARY_BTN =
 const withDraft = (base: string, spoken: string): string =>
   (base.trim() && spoken ? `${base.trimEnd()} ${spoken}` : base.trim() ? base : spoken).slice(0, MAX_TURN_CHARS);
 
-function Bubble({ role, children, onReplay, replayDisabled }: {
+/** Under the learner bubble: Quick fix: ~~original~~ -> **corrected** + note (text, not colour). */
+function QuickFixStrip({ fix }: { fix: QuickFix }) {
+  return (
+    <div data-quick-fix className="flex max-w-[85%] items-start gap-2 rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-foreground">
+      <Lightbulb size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+      <div className="flex flex-col gap-0.5">
+        <p>
+          <span className="font-semibold">Quick fix:</span>{" "}
+          <span className="sr-only">instead of </span>
+          <s className="text-muted-foreground">{fix.original}</s>{" "}
+          <span aria-hidden>{"->"}</span>
+          <span className="sr-only">, say</span>{" "}
+          <strong>{fix.corrected}</strong>
+        </p>
+        <p className="text-muted-foreground">{fix.note}</p>
+      </div>
+    </div>
+  );
+}
+
+function Bubble({ role, children, onReplay, replayDisabled, quickFix }: {
   role: "partner" | "learner";
   children: ReactNode;
   onReplay?: () => void;
   replayDisabled?: boolean;
+  quickFix?: QuickFix | null;
 }) {
   return role === "partner" ? (
     <li className="flex items-end justify-start gap-1">
@@ -36,9 +58,10 @@ function Bubble({ role, children, onReplay, replayDisabled }: {
       )}
     </li>
   ) : (
-    <li className="flex justify-end">
+    <li className="flex flex-col items-end gap-1">
       <span className="sr-only">You: </span>
       <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary px-4 py-2 text-on-primary">{children}</p>
+      {quickFix && <QuickFixStrip fix={quickFix} />}
     </li>
   );
 }
@@ -52,7 +75,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
 }) {
   // voice only for a conversation that can still be used (not analysed / skipped / unavailable on mount)
   const v = useVoice(voice, initial.status === null || initial.status === "ACTIVE");
-  const c = useConversation(lessonId, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply });
+  const c = useConversation(lessonId, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply, onQuickFix: v.speakQuickFix });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
@@ -84,6 +107,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   };
   const send = () => {
     if (v.listening) v.abandonListening(); // a late transcript must not refill the sent input
+    v.dismissMicStopped();
     void c.send();
   };
   function toggleMic() {
@@ -170,7 +194,8 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
 
       <ol ref={listRef} aria-label="Conversation" aria-live="polite" aria-busy={c.streaming} className="flex max-h-[28rem] flex-col gap-3 overflow-y-auto">
         {c.turns.map((t) => (
-          <Bubble key={t.id} role={t.role} onReplay={t.role === "partner" ? () => v.replay(t.text) : undefined} replayDisabled={v.mode === "off"}>
+          <Bubble key={t.id} role={t.role} onReplay={t.role === "partner" ? () => v.replay(t.text) : undefined} replayDisabled={v.mode === "off"}
+            quickFix={t.role === "learner" ? t.quickFix : null}>
             {t.text}
           </Bubble>
         ))}
@@ -208,6 +233,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
         <p className="rounded-xl bg-surface-2 p-3 text-center font-semibold">You&apos;ve reached the turn limit</p>
       ) : (
         <div className="flex flex-col gap-2">
+          {v.listening && <HearingLine text={v.hearing} />}
           <div className="flex items-end gap-2">
             <MicButton listening={v.listening} disabled={sttUnavailable(v.sttState) || (!v.listening && inputDisabled)} onClick={toggleMic} />
             <textarea
@@ -230,7 +256,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
               <Send size={18} aria-hidden />
             </button>
           </div>
-          <MicHint listening={v.listening} sttState={v.sttState} />
+          <MicHint listening={v.listening} stopped={v.micStopped} sttState={v.sttState} />
         </div>
       ))}
 

@@ -5,6 +5,8 @@
 // Browser-only: the player and speech input are created in an effect (SSR-safe), once per mount.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { QuickFix } from "@/lib/prompts/quickFix";
+import { playBeep } from "@/lib/voice/beep";
 import { createSentenceSplitter, type SentenceSplitter } from "@/lib/voice/sentences";
 import { createWebSpeechInput, type SpeechInput } from "@/lib/voice/stt";
 import { createTtsPlayer, type TtsPlayer, type VoiceMode } from "@/lib/voice/ttsPlayer";
@@ -27,7 +29,15 @@ export interface VoiceDeps {
   player?: TtsPlayer;
   speech?: SpeechInput;
   fetchHealth?: () => Promise<Health | null>;
+  /** The soft "mic stopped" beep; defaults to the WebAudio one. */
+  beep?: () => void;
 }
+
+/** What the player says for a quick fix, before the partner's reply. */
+export const quickFixSpeech = (fix: QuickFix): string => {
+  const corrected = fix.corrected.trim();
+  return `Quick fix: ${corrected}${/[.!?]$/.test(corrected) ? "" : "."}`;
+};
 
 export const MUTED_KEY = "voice.muted";
 
@@ -83,6 +93,10 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const mutedRef = useRef(false);
   const [speaking, setSpeaking] = useState(false);
   const [listening, setListening] = useState(false);
+  /** Recognised text of the current mic session ("Hearing: ..."), cleared when it ends. */
+  const [hearing, setHearing] = useState("");
+  /** The mic stopped by itself (not by the learner): "Mic stopped - tap to continue". */
+  const [micStopped, setMicStopped] = useState(false);
   const [sttState, setSttState] = useState<SttState>(deps.speech && !deps.speech.supported ? unsupportedState(deps.speech) : "ready");
   const [health, setHealth] = useState<Health | null | undefined>(undefined); // undefined = checking
 
@@ -140,6 +154,13 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     for (const sentence of splitterRef.current.flush()) player?.enqueue(sentence);
   }, []);
 
+  /** Auto-played like a partner sentence (so muted -> silent); the header arrives before any delta. */
+  const speakQuickFix = useCallback((fix: QuickFix) => {
+    playerRef.current?.enqueue(quickFixSpeech(fix));
+  }, []);
+
+  const dismissMicStopped = useCallback(() => setMicStopped(false), []);
+
   const stopListening = useCallback(() => {
     speechRef.current?.stop();
   }, []);
@@ -148,6 +169,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const abandonListening = useCallback(() => {
     listenSession.current++;
     setListening(false);
+    setHearing("");
     speechRef.current?.stop();
   }, []);
 
@@ -171,16 +193,26 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     const session = ++listenSession.current;
     const live = () => session === listenSession.current;
     setSttState("ready");
+    setMicStopped(false);
+    setHearing("");
     setListening(true);
     speech.start({
       onInterim: (t) => {
-        if (live()) h.onInterim(t);
+        if (!live()) return;
+        setHearing(t);
+        h.onInterim(t);
       },
       onFinal: (t) => {
         if (live()) h.onFinal(t);
       },
-      onEnd: () => {
-        if (live()) setListening(false);
+      onEnd: (reason) => {
+        if (!live()) return;
+        setListening(false);
+        setHearing("");
+        if (reason !== "user") {
+          (depsRef.current.beep ?? playBeep)();
+          setMicStopped(true);
+        }
       },
       onError: (kind) => {
         if (live()) setSttState(kind);
@@ -204,6 +236,9 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     toggleMuted,
     speaking,
     listening,
+    hearing,
+    micStopped,
+    dismissMicStopped,
     sttState,
     startListening,
     stopListening,
@@ -212,6 +247,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     health,
     feedDelta,
     endReply,
+    speakQuickFix,
     replay,
     stopAudio,
   };

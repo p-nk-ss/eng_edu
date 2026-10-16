@@ -85,12 +85,14 @@ function fakes(opts: { mode?: VoiceMode; supported?: boolean; reason?: "insecure
     stop: vi.fn(() => log.push("speech.stop")),
   } satisfies SpeechInput;
   const fetchHealth = vi.fn(opts.health ?? never);
+  const beep = vi.fn();
   return {
     log,
     enqueued,
     player,
     speech,
-    voice: { player, speech, fetchHealth },
+    beep,
+    voice: { player, speech, fetchHealth, beep },
     emitMode: (m: VoiceMode) => act(() => {
       state.mode = m;
       for (const cb of [...modeCbs]) cb(m);
@@ -159,9 +161,9 @@ describe("ConversationPanel voice", () => {
     render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
     type("I think");
     fireEvent.click(micStart());
-    const stopBtn = screen.getByRole("button", { name: "Stop speaking" });
+    const stopBtn = screen.getByRole("button", { name: "Listening... tap to stop" });
     expect(stopBtn).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Listening...")).toBeInTheDocument();
+    expect(screen.getByText("Listening... tap to stop")).toBeInTheDocument();
     f.sp("onInterim", "maybe");
     expect(textarea()).toHaveValue("I think maybe");
     f.sp("onInterim", "maybe yes");
@@ -170,7 +172,7 @@ describe("ConversationPanel voice", () => {
     expect(textarea()).toHaveValue("I think maybe yes I do");
     f.sp("onEnd", "idle");
     expect(micStart()).toHaveAttribute("aria-pressed", "false");
-    expect(screen.queryByText("Listening...")).not.toBeInTheDocument();
+    expect(screen.queryByText("Listening... tap to stop")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     enter();
     expect(fetchMock.mock.calls[0][0]).toBe("/api/conversation/turn");
@@ -183,7 +185,7 @@ describe("ConversationPanel voice", () => {
     vi.stubGlobal("fetch", vi.fn());
     render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
     fireEvent.click(micStart());
-    fireEvent.click(screen.getByRole("button", { name: "Stop speaking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Listening... tap to stop" }));
     expect(f.speech.stop).toHaveBeenCalled();
   });
 
@@ -385,7 +387,7 @@ describe("ConversationPanel voice", () => {
     type("I went");
     expect(f.speech.stop).toHaveBeenCalled();
     expect(micStart()).toHaveAttribute("aria-pressed", "false");
-    expect(screen.queryByText("Listening...")).not.toBeInTheDocument();
+    expect(screen.queryByText("Listening... tap to stop")).not.toBeInTheDocument();
     f.sp("onInterim", "I goed to");
     f.sp("onFinal", "I goed to work");
     f.sp("onEnd", "user");
@@ -476,5 +478,134 @@ describe("fetchHealthFromApi", () => {
     render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={{ player: f.player, speech: f.speech }} />);
     expect(await screen.findByText("Partner: unknown")).toBeInTheDocument();
     expect(fetchMock.mock.calls[0][0]).toBe("/api/health");
+  });
+});
+
+const FIX = { original: "goed", corrected: "I went to work", note: "Irregular past tense." };
+const header = (fix: typeof FIX | null = null) => `${JSON.stringify({ fix })}\n`;
+const listeningBtn = () => screen.getByRole("button", { name: "Listening... tap to stop" });
+
+describe("ConversationPanel voice (M5c)", () => {
+  it("speaks the quick fix before the first partner sentence", async () => {
+    const f = fakes();
+    const s = manualStream();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(s.res));
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    type("I goed to work.");
+    enter();
+    s.push(`${header(FIX)}That sounds really interesting. What `);
+    expect(await screen.findByText(/That sounds really interesting\. What/)).toBeInTheDocument();
+    await waitFor(() => expect(f.enqueued).toEqual(["Quick fix: I went to work.", "That sounds really interesting."]));
+    s.push("do you do there?");
+    s.close();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(f.enqueued).toEqual(["Quick fix: I went to work.", "That sounds really interesting.", "What do you do there?"]);
+  });
+
+  it("does not add a second full stop to a corrected sentence that already ends one", async () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(header({ ...FIX, corrected: "I went to work." }), "Nice.")));
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    type("I goed to work.");
+    enter();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(f.enqueued).toEqual(["Quick fix: I went to work.", "Nice."]);
+  });
+
+  it("no fix -> nothing extra is spoken", async () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(header(null), "Nice.")));
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    type("I went to work.");
+    enter();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(f.enqueued).toEqual(["Nice."]);
+  });
+
+  it("muted -> the quick fix is not spoken (the strip still shows)", async () => {
+    window.localStorage.setItem("voice.muted", "true");
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(header(FIX), "Nice.")));
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    await waitFor(() => expect(f.player.setMuted).toHaveBeenCalledWith(true));
+    type("I goed to work.");
+    enter();
+    expect(await screen.findByText("Quick fix:")).toBeInTheDocument();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(f.enqueued).toEqual([]);
+  });
+
+  it("while listening: label, pulse under motion-safe plus a ring, and a Hearing line above the input", () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn());
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    expect(micStart().className).not.toContain("animate-pulse");
+    fireEvent.click(micStart());
+    const btn = listeningBtn();
+    expect(btn).toHaveAttribute("aria-pressed", "true");
+    expect(btn.className).toContain("motion-safe:animate-pulse");
+    expect(btn.className).toMatch(/(^|\s)ring-2(\s|$)/);
+    f.sp("onInterim", "I think maybe");
+    const hearing = screen.getByText(/^Hearing:/);
+    expect(hearing).toHaveTextContent("Hearing: I think maybe");
+    // above the input
+    expect(hearing.compareDocumentPosition(textarea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    f.sp("onFinal", "I think maybe");
+    f.sp("onEnd", "user");
+    expect(screen.queryByText(/^Hearing:/)).not.toBeInTheDocument();
+  });
+
+  it.each(["idle", "service", "error"] as const)("onEnd %s -> one beep, a Mic stopped status, text kept", (reason) => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn());
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(micStart());
+    f.sp("onInterim", "hello there");
+    f.sp("onFinal", "hello there");
+    f.sp("onEnd", reason);
+    expect(f.beep).toHaveBeenCalledTimes(1);
+    const hint = screen.getByText("Mic stopped - tap to continue");
+    expect(hint.closest("[role=status]")).not.toBeNull();
+    expect(textarea()).toHaveValue("hello there");
+    expect(micStart()).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("onEnd user -> no beep, no hint, text kept", () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn());
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(micStart());
+    f.sp("onInterim", "hello");
+    fireEvent.click(listeningBtn());
+    f.sp("onFinal", "hello");
+    f.sp("onEnd", "user");
+    expect(f.beep).not.toHaveBeenCalled();
+    expect(screen.queryByText("Mic stopped - tap to continue")).not.toBeInTheDocument();
+    expect(textarea()).toHaveValue("hello");
+  });
+
+  it("the Mic stopped hint clears when the mic starts again", () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn());
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(micStart());
+    f.sp("onFinal", "");
+    f.sp("onEnd", "idle");
+    expect(screen.getByText("Mic stopped - tap to continue")).toBeInTheDocument();
+    fireEvent.click(micStart());
+    expect(screen.queryByText("Mic stopped - tap to continue")).not.toBeInTheDocument();
+  });
+
+  it("the Mic stopped hint clears when a message is sent", async () => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(header(null), "Nice.")));
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(micStart());
+    f.sp("onFinal", "hello");
+    f.sp("onEnd", "service");
+    expect(screen.getByText("Mic stopped - tap to continue")).toBeInTheDocument();
+    enter();
+    expect(screen.queryByText("Mic stopped - tap to continue")).not.toBeInTheDocument();
+    await waitFor(() => expect(textarea()).toBeEnabled());
   });
 });

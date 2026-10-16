@@ -608,5 +608,46 @@ describe("createWebSpeechInput", () => {
       expect(h.onFinal).toHaveBeenCalledWith("hello there friend");
       expect(vi.getTimerCount()).toBe(0);
     });
+
+    it.each([
+      ["user", (r: FakeRecognition, input: { stop(): void }) => { input.stop(); r.end(); }],
+      ["idle", (r: FakeRecognition) => { vi.advanceTimersByTime(NO_SPEECH_MS); r.end(); }],
+      ["error", (r: FakeRecognition) => { r.error("network"); r.end(); }],
+    ] as const)("a trailing unfinalised interim is committed into the final on a %s end", (reason, end) => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().result([{ t: "hello there", final: true }]);
+      rec().result(
+        [
+          { t: "hello there", final: true },
+          { t: "my friend", final: false },
+        ],
+        1,
+      );
+      end(rec(), input);
+      expect(h.onFinal).toHaveBeenCalledTimes(1);
+      expect(h.onFinal).toHaveBeenCalledWith("hello there my friend");
+      expect(h.onEnd).toHaveBeenCalledWith(reason);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("a trailing interim is committed on a service end after the restart budget", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().result([{ t: "almost", final: false }]);
+      for (let i = 0; i <= MAX_EMPTY_RESTARTS; i++) rec().end();
+      expect(h.onEnd).toHaveBeenCalledWith("service");
+      expect(h.onFinal).toHaveBeenCalledWith("almost");
+    });
+
+    it("an interim finalised before the end is not duplicated", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().result([{ t: "see you", final: false }]);
+      rec().result([{ t: "see you", final: true }]);
+      input.stop();
+      rec().end();
+      expect(h.onFinal).toHaveBeenCalledWith("see you");
+    });
   });
 });

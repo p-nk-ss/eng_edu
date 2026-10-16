@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WarmupState, WarmupTurn } from "@/lib/conversation/session";
+import type { QuickFix } from "@/lib/prompts/quickFix";
 import { CONNECTION_LOST_MARKER as CONNECTION_LOST, learnerTurnCount } from "@/lib/conversation/rules";
 
 /** Drops the marker, or any partial prefix of it, from the end of the streamed text. */
@@ -11,6 +12,23 @@ const stripMarker = (s: string): string => {
   }
   return s;
 };
+
+const isFix = (v: unknown): v is QuickFix => {
+  const f = v as Partial<Record<keyof QuickFix, unknown>> | null;
+  return typeof f === "object" && f !== null && typeof f.original === "string" && typeof f.corrected === "string" && typeof f.note === "string";
+};
+
+/** The turn stream's first line: {"fix":null} or {"fix":{original,corrected,note}}; anything else -> no fix. */
+export function parseStreamHeader(line: string): QuickFix | null {
+  try {
+    const parsed = JSON.parse(line) as { fix?: unknown } | null;
+    if (!parsed || !isFix(parsed.fix)) return null;
+    const { original, corrected, note } = parsed.fix;
+    return { original, corrected, note };
+  } catch {
+    return null;
+  }
+}
 
 export type ConversationPhase =
   | "starting" // POST /start in flight (status null on mount)
@@ -48,6 +66,8 @@ export interface ReplyListener {
   onReplyDelta(text: string): void;
   /** The reply finished (completed or cut off by a dropped connection); not called on Skip. */
   onReplyEnd(): void;
+  /** The stream header carried a quick fix for the learner's message; called before any reply delta. */
+  onQuickFix?(fix: QuickFix): void;
 }
 
 export function useConversation(lessonId: string, initial: WarmupState, onDone: () => void, replyListener?: ReplyListener) {
@@ -127,7 +147,40 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
       setOffline(isOffline);
       setError(message);
     };
-    let received = "";
+    let received = ""; // partner text: everything after the header line
+    let head = ""; // the stream start, buffered until the header line is complete
+    let headerDone = false;
+    /**
+     * The first line of a 200 body is the JSON header. `final` = the stream ended or dropped: what
+     * was buffered is the header line. A body that clearly does not start with JSON has no header and
+     * is all partner text; a first line that does not parse is dropped (no fix).
+     */
+    const takeHeader = (final: boolean) => {
+      if (headerDone) return;
+      const start = head.trimStart();
+      if (start && !start.startsWith("{")) {
+        headerDone = true;
+        received = head;
+        return;
+      }
+      const nl = head.indexOf("\n");
+      if (nl < 0 && !final) return;
+      headerDone = true;
+      received = nl < 0 ? "" : head.slice(nl + 1);
+      const fix = parseStreamHeader(nl < 0 ? head : head.slice(0, nl));
+      if (fix) {
+        setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, quickFix: fix } : t)));
+        listenerRef.current?.onQuickFix?.(fix);
+      }
+    };
+    const take = (chunk: string) => {
+      if (headerDone) {
+        received += chunk;
+        return;
+      }
+      head += chunk;
+      takeHeader(false);
+    };
     let fed = ""; // visible text already handed to the reply listener
     const feed = (visible: string) => {
       if (visible.length > fed.length && visible.startsWith(fed)) {
@@ -159,15 +212,17 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          received += decoder.decode(value, { stream: true });
+          take(decoder.decode(value, { stream: true }));
+          if (!headerDone) continue;
           const visible = stripMarker(received);
           setPending(visible);
           feed(visible);
         }
-        received += decoder.decode();
+        take(decoder.decode());
       } catch {
         lost = true;
       }
+      takeHeader(true); // a body that ended inside (or right after) the header line
       // skipped mid-reply: keep what arrived, no connection notice
       if (abort.signal.aborted) return keepPartial();
       if (received.endsWith(CONNECTION_LOST)) {

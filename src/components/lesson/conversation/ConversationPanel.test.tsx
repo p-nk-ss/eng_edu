@@ -83,6 +83,7 @@ describe("ConversationPanel", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/api/conversation/turn");
     expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", text: "I work in a bank." });
     await waitFor(() => expect(textarea()).toBeDisabled());
+    s.push(header(null));
     s.push("That sounds ");
     expect(await screen.findByText("That sounds")).toBeInTheDocument();
     s.push("interesting!");
@@ -326,5 +327,93 @@ describe("ConversationPanel", () => {
     render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={{ status, turns: turnsWith(1), review: null }} onDone={onDone} />);
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+const FIX = { original: "goed", corrected: "went", note: "Irregular past tense." };
+const header = (fix: typeof FIX | null = null) => `${JSON.stringify({ fix })}\n`;
+/** The strip under a learner bubble, found by its "Quick fix:" label. */
+const strips = () => screen.queryAllByText("Quick fix:").map((el) => el.closest("[data-quick-fix]") as HTMLElement);
+
+describe("ConversationPanel quick fix (M5c stream header)", () => {
+  it("a header split across chunks is parsed; partner text after it renders unchanged", async () => {
+    const h = header(FIX);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(h.slice(0, 15), h.slice(15) + "Nice", " story.")));
+    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    type("I goed to work.");
+    enter();
+    expect(await screen.findByText("Nice story.")).toBeInTheDocument();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    const list = screen.getByRole("list", { name: "Conversation" });
+    expect(list).not.toHaveTextContent("fix\"");
+    expect(list).not.toHaveTextContent("{");
+    expect(strips()).toHaveLength(1);
+  });
+
+  it("a first chunk with the header and partner text: no fix -> no strip, text streams", async () => {
+    const s = manualStream();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(s.res));
+    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    type("I work in a bank.");
+    enter();
+    s.push(`${header(null)}That sounds `);
+    expect(await screen.findByText("That sounds")).toBeInTheDocument();
+    s.push("interesting!");
+    s.close();
+    expect(await screen.findByText("That sounds interesting!")).toBeInTheDocument();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(strips()).toHaveLength(0);
+    expect(screen.getByRole("list", { name: "Conversation" })).not.toHaveTextContent("null");
+  });
+
+  it("a malformed header line is dropped; the rest is partner text, no strip", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream('{"fix":oops}\nHello there.')));
+    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    type("Hi");
+    enter();
+    expect(await screen.findByText("Hello there.")).toBeInTheDocument();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(screen.getByRole("list", { name: "Conversation" })).not.toHaveTextContent("oops");
+    expect(strips()).toHaveLength(0);
+  });
+
+  it("the connection-lost marker after the header is still a notice", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(header(null), "Well, I ", "think\n[connection lost]")));
+    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    type("Hi");
+    enter();
+    expect(await screen.findByText(/connection was lost/i)).toBeInTheDocument();
+    expect(screen.getByText("Well, I think")).toBeInTheDocument();
+  });
+
+  it("the strip under the learner bubble: icon, label, struck original with sr-only wording, arrow, bold corrected, note", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(header(FIX), "Nice.")));
+    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    type("I goed to work.");
+    enter();
+    await screen.findByText("Nice.");
+    const [strip] = strips();
+    expect(strip).toBeTruthy();
+    // under that learner bubble
+    expect(strip.closest("li")).toHaveTextContent("I goed to work.");
+    expect(strip).toHaveTextContent(/^Quick fix: instead of goed ->, say went\s*Irregular past tense\.$/);
+    const struck = within(strip).getByText("goed");
+    expect(struck.closest("s, del")).not.toBeNull();
+    expect(within(strip).getByText("went").closest("strong, b")).not.toBeNull();
+    expect(within(strip).getByText("instead of", { exact: false })).toHaveClass("sr-only");
+    expect(strip.querySelector("svg")).toHaveAttribute("aria-hidden");
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(strips()).toHaveLength(1);
+  });
+
+  it("after reload the strip comes from turn.quickFix", () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const turns = turnsWith(2);
+    turns[1] = { ...turns[1], quickFix: FIX };
+    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={{ status: "ACTIVE", turns, review: null }} onDone={() => {}} />);
+    const all = strips();
+    expect(all).toHaveLength(1);
+    expect(all[0].closest("li")).toHaveTextContent("Learner message 1");
+    expect(all[0]).toHaveTextContent("went");
   });
 });
