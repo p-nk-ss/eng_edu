@@ -21,13 +21,11 @@ const firstOpen = (items: PlayerItem[]) => {
   return i === -1 ? items.length : i;
 };
 
-type Stage = "exercises-review" | "warmup" | "exercises-written";
-
-/** The warm-up still has to run: the plan has one, it is not finished, and no written item is answered (old lessons resume as before). */
+/** The warm-up still has to run: the plan has one, it is not finished, and no exercise (review or written) is answered (old lessons resume as before). */
 const warmupPending = (lesson: PlayerLesson) =>
   lesson.warmup.available &&
   (lesson.warmup.state.status === null || lesson.warmup.state.status === "ACTIVE") &&
-  !lesson.items.some((it) => it.section === "written" && it.result !== null);
+  !lesson.items.some((it) => it.result !== null);
 
 const isWarmupState = (v: unknown): v is WarmupState =>
   typeof v === "object" && v !== null && "status" in v && Array.isArray((v as { turns?: unknown }).turns);
@@ -47,9 +45,8 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
 
   const current = items[index];
   const answered = items.filter((i) => i.result !== null).length;
-  // The warm-up sits between the review items and the written ones: it is entered once the next
-  // open item is not a review item (or there are none).
-  const stage: Stage = current?.section === "review" ? "exercises-review" : showWarmup ? "warmup" : "exercises-written";
+  // The conversation comes first (right after the intro), then review items, then the written ones.
+  const stage = showWarmup ? "warmup" : "exercises";
 
   useEffect(() => headingRef.current?.focus(), [index, started, stage]);
 

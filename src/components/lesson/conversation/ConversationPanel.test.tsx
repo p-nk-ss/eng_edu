@@ -274,7 +274,7 @@ describe("ConversationPanel", () => {
     expect(await screen.findByText("Analysing your conversation...")).toBeInTheDocument();
     expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", action: "review" });
     resolve(json(analyzedState()));
-    expect(await screen.findByText("Top issues")).toBeInTheDocument();
+    expect(await screen.findByText("What to review")).toBeInTheDocument();
     expect(screen.getByText("goed", { selector: "mark" })).toBeInTheDocument();
     expect(screen.getAllByText("major").length).toBeGreaterThan(0);
     expect(screen.getByText("went")).toBeInTheDocument();
@@ -316,7 +316,7 @@ describe("ConversationPanel", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={analyzedState()} onDone={() => {}} />);
-    expect(screen.getByText("Top issues")).toBeInTheDocument();
+    expect(screen.getByText("What to review")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

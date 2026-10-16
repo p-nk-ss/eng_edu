@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Volume2 } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import type { WarmupState } from "@/lib/conversation/session";
 import type { ConversationFinding, Severity } from "@/lib/prompts/conversationAnalysis";
@@ -66,16 +66,22 @@ function highlight(text: string, findings: ConversationFinding[]): ReactNode[] {
   return out;
 }
 
-function addedLine(errorsAdded: number, anyFindings: boolean): string {
+function addedLine(errorsAdded: number): string {
   if (errorsAdded > 0) return `${errorsAdded} ${errorsAdded === 1 ? "mistake" : "mistakes"} added to your review list`;
-  return anyFindings ? "No mistakes added to your review list" : "No mistakes found - nice work.";
+  return "No mistakes added to your review list";
 }
 
-export function ConversationReview({ state, onContinue }: { state: WarmupState; onContinue: () => void }) {
+export function ConversationReview({ state, onContinue, speak }: {
+  state: WarmupState;
+  onContinue: () => void;
+  /** Plays text aloud even when the partner is muted (the panel passes its voice replay). */
+  speak?: (text: string) => void;
+}) {
   const review = state.review;
   const issuesId = useId();
+  const fixedId = useId();
   const findingsByTurn = new Map(state.turns.map((t) => [t.id, t.role === "learner" ? findingsOf(t.corrections) : []]));
-  const anyFindings = Array.from(findingsByTurn.values()).some((f) => f.length > 0);
+  const fixes = state.turns.flatMap((t) => findingsByTurn.get(t.id) ?? []);
 
   return (
     <section className="flex flex-col gap-5 rounded-card border border-border bg-surface p-5 shadow-sm">
@@ -86,7 +92,7 @@ export function ConversationReview({ state, onContinue }: { state: WarmupState; 
 
       {review && review.topIssues.length > 0 && (
         <div className="flex flex-col gap-2">
-          <h3 id={issuesId} className="font-display font-bold">Top issues</h3>
+          <h3 id={issuesId} className="font-display font-bold">What to review</h3>
           <ul aria-labelledby={issuesId} className="list-disc pl-5">
             {review.topIssues.map((issue, i) => (
               <li key={i}>{issue}</li>
@@ -95,44 +101,61 @@ export function ConversationReview({ state, onContinue }: { state: WarmupState; 
         </div>
       )}
 
-      <ol aria-label="Your conversation" className="flex flex-col gap-3">
-        {state.turns.map((t) => {
-          if (t.role === "partner") {
+      <div className="flex flex-col gap-2">
+        <h3 id={fixedId} className="font-display font-bold">Your sentences, fixed</h3>
+        {fixes.length > 0 ? (
+          <ul aria-labelledby={fixedId} className="flex flex-col gap-2">
+            {fixes.map((f, i) => (
+              <li key={i} className="flex items-start gap-2 rounded-xl border border-border bg-background p-3">
+                <div className="flex flex-1 flex-col gap-0.5 text-sm">
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    <SeverityLabel severity={f.severity} />
+                    <s className="text-muted-foreground">{f.original}</s>
+                    <ArrowRight size={14} className="shrink-0 text-muted-foreground" role="img" aria-label="corrected to" />
+                    <span className="font-semibold">{f.corrected}</span>
+                  </span>
+                  <span className="text-muted-foreground">{f.explanation}</span>
+                </div>
+                {speak && (
+                  <button type="button" aria-label="Hear the corrected version" onClick={() => speak(f.corrected)}
+                    className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground">
+                    <Volume2 size={18} aria-hidden />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-muted-foreground">No mistakes to fix - nice work.</p>
+        )}
+      </div>
+
+      {review && fixes.length > 0 && <p className="font-semibold">{addedLine(review.errorsAdded)}</p>}
+
+      <details className="rounded-xl border border-border p-3">
+        <summary className="min-h-11 cursor-pointer font-semibold leading-[2.75rem]">Show full conversation</summary>
+        <ol aria-label="Your conversation" className="mt-3 flex flex-col gap-3">
+          {state.turns.map((t) => {
+            if (t.role === "partner") {
+              return (
+                <li key={t.id} className="text-sm text-muted-foreground">
+                  <span className="font-semibold">Partner: </span>
+                  {t.text}
+                </li>
+              );
+            }
+            const findings = findingsByTurn.get(t.id) ?? [];
             return (
-              <li key={t.id} className="text-sm text-muted-foreground">
-                <span className="font-semibold">Partner: </span>
-                {t.text}
+              <li key={t.id} className="rounded-xl border border-border bg-background p-3">
+                <p>
+                  <span className="text-sm font-semibold text-muted-foreground">You: </span>
+                  {findings.length > 0 ? highlight(t.text, findings) : t.text}
+                </p>
               </li>
             );
-          }
-          const findings = findingsByTurn.get(t.id) ?? [];
-          return (
-            <li key={t.id} className="flex flex-col gap-2 rounded-xl border border-border bg-background p-3">
-              <p>
-                <span className="text-sm font-semibold text-muted-foreground">You: </span>
-                {findings.length > 0 ? highlight(t.text, findings) : t.text}
-              </p>
-              {findings.length > 0 && (
-                <ul className="flex flex-col gap-2 border-t border-border pt-2 text-sm">
-                  {findings.map((f, i) => (
-                    <li key={i} className="flex flex-col gap-0.5">
-                      <span className="flex flex-wrap items-center gap-x-2">
-                        <SeverityLabel severity={f.severity} />
-                        <s className="text-muted-foreground">{f.original}</s>
-                        <ArrowRight size={14} className="shrink-0 text-muted-foreground" role="img" aria-label="corrected to" />
-                        <span className="font-semibold">{f.corrected}</span>
-                      </span>
-                      <span className="text-muted-foreground">{f.explanation}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-
-      {review && <p className="font-semibold">{addedLine(review.errorsAdded, anyFindings)}</p>}
+          })}
+        </ol>
+      </details>
 
       <button type="button" autoFocus onClick={onContinue}
         className="min-h-11 self-end rounded-xl bg-primary px-6 py-3 font-display font-bold text-on-primary hover:opacity-90">

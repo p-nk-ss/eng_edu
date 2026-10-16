@@ -21,40 +21,61 @@ const analyzed = (): WarmupState => ({
 });
 
 describe("ConversationReview", () => {
-  it("lists the top issues", () => {
+  const fixedList = () => screen.getByRole("list", { name: "Your sentences, fixed" });
+
+  it("lists what to review", () => {
     render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
-    const list = screen.getByRole("list", { name: "Top issues" });
+    const list = screen.getByRole("list", { name: "What to review" });
     expect(within(list).getByText("Irregular past tense")).toBeInTheDocument();
     expect(within(list).getByText("Articles before adjectives")).toBeInTheDocument();
   });
 
-  it("highlights each finding's original fragment with a severity text label, plus corrected text and explanation", () => {
-    const { container } = render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
-    const marks = Array.from(container.querySelectorAll("mark")).map((m) => m.textContent);
-    expect(marks).toEqual(["goed", "very busy week"]);
-    expect(container.querySelector("mark")).toHaveClass("text-danger");
-    expect(screen.getAllByText("major").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("moderate").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("minor").length).toBeGreaterThan(0);
-    expect(screen.getByText("went")).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Your conversation" })).toBeInTheDocument();
-    expect(screen.getAllByRole("img", { name: "corrected to" })).toHaveLength(3);
-    expect(screen.getByText("Explain goed.")).toBeInTheDocument();
-    expect(screen.getByText("a very busy week")).toBeInTheDocument();
-    // a fragment that is not in the turn text is still listed, just not highlighted
-    expect(screen.getByText("present words")).toBeInTheDocument();
-    expect(screen.getByText("Explain absent words.")).toBeInTheDocument();
+  it("lists one row per finding in turn order with original, corrected and explanation", () => {
+    render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
+    const rows = within(fixedList()).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent("goed");
+    expect(rows[0]).toHaveTextContent("went");
+    expect(rows[0]).toHaveTextContent("Explain goed.");
+    expect(rows[1]).toHaveTextContent("very busy week");
+    expect(rows[1]).toHaveTextContent("a very busy week");
+    expect(rows[2]).toHaveTextContent("absent words");
+    expect(rows[2]).toHaveTextContent("present words");
+    expect(within(rows[0]).getByText("major")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("moderate")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("minor")).toBeInTheDocument();
   });
 
-  it("shows how many mistakes were added and continues", () => {
+  it("plays the corrected text through speak", () => {
+    const speak = vi.fn();
+    render(<ConversationReview state={analyzed()} onContinue={() => {}} speak={speak} />);
+    const buttons = within(fixedList()).getAllByRole("button", { name: "Hear the corrected version" });
+    expect(buttons).toHaveLength(3);
+    fireEvent.click(buttons[1]);
+    expect(speak).toHaveBeenCalledWith("a very busy week");
+  });
+
+  it("keeps the annotated full conversation inside a closed disclosure", () => {
+    const { container } = render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
+    const details = container.querySelector("details")!;
+    expect(details).not.toHaveAttribute("open");
+    expect(within(details).getByText("Show full conversation")).toBeInTheDocument();
+    const marks = Array.from(details.querySelectorAll("mark")).map((m) => m.textContent);
+    expect(marks).toEqual(["goed", "very busy week"]);
+    expect(details.querySelector("mark")).toHaveClass("text-danger");
+    expect(within(details).getByText("Hi! How was your week?")).toBeInTheDocument();
+  });
+
+  it("shows how many mistakes were added after the fixed sentences, then Continue", () => {
     const onContinue = vi.fn();
     render(<ConversationReview state={analyzed()} onContinue={onContinue} />);
-    expect(screen.getByText("2 mistakes added to your review list")).toBeInTheDocument();
+    const added = screen.getByText("2 mistakes added to your review list");
+    expect(fixedList().compareDocumentPosition(added) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue to exercises" }));
     expect(onContinue).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the singular for one added mistake and says so when nothing was found", () => {
+  it("uses the singular for one added mistake and says so when there is nothing to fix", () => {
     const one = analyzed();
     one.review = { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 1 };
     const { unmount } = render(<ConversationReview state={one} onContinue={() => {}} />);
@@ -63,7 +84,8 @@ describe("ConversationReview", () => {
     const clean: WarmupState = { ...analyzed(), turns: analyzed().turns.map((t) => ({ ...t, corrections: t.role === "learner" ? [] : null })) };
     clean.review = { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 0 };
     render(<ConversationReview state={clean} onContinue={() => {}} />);
-    expect(screen.getByText("No mistakes found - nice work.")).toBeInTheDocument();
+    expect(screen.getByText("No mistakes to fix - nice work.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Your sentences, fixed" })).not.toBeInTheDocument();
     expect(screen.queryByText(/added to your review list/)).not.toBeInTheDocument();
   });
 });

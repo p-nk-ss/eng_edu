@@ -126,7 +126,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   }
 
   if (c.phase === "review" && c.reviewState) {
-    return <ConversationReview state={c.reviewState} onContinue={onDone} />;
+    return <ConversationReview state={c.reviewState} onContinue={onDone} speak={v.replay} />;
   }
   if (c.phase === "done") return null;
 

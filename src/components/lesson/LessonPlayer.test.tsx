@@ -301,7 +301,7 @@ describe("LessonPlayer warm-up conversation", () => {
   };
   const panel = () => screen.queryByText(/^Conversation panel/);
 
-  it("runs review items, then the conversation, then the written items; onDone is idempotent and refreshes the results line", async () => {
+  it("runs the conversation first, then review items, then the written ones; onDone is idempotent and refreshes the results line", async () => {
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
       if (url.startsWith("/api/conversation")) return Promise.resolve(ok(analyzed));
       const { exerciseId } = JSON.parse(init!.body as string) as { exerciseId: string };
@@ -311,24 +311,25 @@ describe("LessonPlayer warm-up conversation", () => {
     render(<LessonPlayer lesson={withWarmup(EMPTY_WARMUP, { review: [null] })} />);
     expect(screen.getByText("Conversation: 10 turns on Work & careers")).toBeInTheDocument();
     start();
-    expect(screen.getByText("Exercise 1 of 2")).toBeInTheDocument();
+    expect(panel()).toHaveTextContent("Conversation panel L1 new");
+    expect(screen.queryByText(/^Exercise d of/)).not.toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText("Exercise 1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Review - a mistake from an earlier lesson")).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /multiple choice|choose/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/conversation?lessonId=L1"));
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/conversation"))).toHaveLength(1);
+
     fireEvent.click(screen.getByRole("radio", { name: /had finished/ }));
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
     await screen.findByText("Correct");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-
-    expect(panel()).toHaveTextContent("Conversation panel L1 new");
-    expect(screen.queryByText(/^Exercise \d of/)).not.toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2");
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
-
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByText("Exercise 2 of 2")).toBeInTheDocument();
-    expect(panel()).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /complete the dialogue/i }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/conversation?lessonId=L1"));
-    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/conversation"))).toHaveLength(1);
+    expect(screen.getByText("New material")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("radio", { name: /no worries/i }));
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
@@ -353,15 +354,22 @@ describe("LessonPlayer warm-up conversation", () => {
     expect(screen.getByText("Exercise 1 of 1")).toBeInTheDocument();
   });
 
-  it("resumes an ACTIVE conversation: after Start without review items, directly when the review items are answered", () => {
+  it("resumes an ACTIVE conversation directly while no exercise is answered; skips it once a review item is answered", () => {
     const active: WarmupState = { status: "ACTIVE", turns: [], review: null };
-    const { unmount } = render(<LessonPlayer lesson={withWarmup(active)} />);
+    const { unmount } = render(<LessonPlayer lesson={withWarmup(active, { review: [null] })} />);
     start();
     expect(panel()).toHaveTextContent("Conversation panel L1 ACTIVE");
     unmount();
     render(<LessonPlayer lesson={withWarmup(active, { review: [grade("r1", true)] })} />);
-    expect(screen.queryByText("Today's lesson")).not.toBeInTheDocument();
-    expect(panel()).toHaveTextContent("Conversation panel L1 ACTIVE");
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText("Exercise 2 of 2")).toBeInTheDocument();
+  });
+
+  it("keeps review first when the lesson has no warm-up", () => {
+    render(<LessonPlayer lesson={withWarmup(EMPTY_WARMUP, { review: [null], available: false })} />);
+    start();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText("Review - a mistake from an earlier lesson")).toBeInTheDocument();
   });
 
   it.each(["ANALYZED", "SKIPPED", "UNAVAILABLE"] as const)("does not show a finished (%s) conversation", (status) => {
