@@ -342,6 +342,25 @@ describe("ConversationPanel voice", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   });
 
+  it("a review play button speaks the corrected text through the player even when muted", async () => {
+    const f = fakes();
+    const analyzed: WarmupState = {
+      status: "ANALYZED",
+      turns: [
+        { id: "p0", role: "partner", text: OPENING, turnIndex: 0, quickFix: null, corrections: null },
+        { id: "l1", role: "learner", text: "I goed to work.", turnIndex: 1, quickFix: null, corrections: [{ turnId: "l1", original: "goed", corrected: "went", explanation: "Irregular past.", category: "grammar", severity: "major", grammarTopicId: null }] },
+      ],
+      review: { topIssues: [], counts: { minor: 0, moderate: 0, major: 1 }, errorsAdded: 1 },
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(analyzed)));
+    render(<ConversationPanel lessonId="L1" initial={active(2)} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sound on" }));
+    expect(f.player.muted).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Finish & review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Hear the corrected version: went" }));
+    expect(f.player.speakAll).toHaveBeenLastCalledWith("went");
+  });
+
   it("audio stops on Finish", async () => {
     const f = fakes();
     vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(new Promise<Response>(() => {})));

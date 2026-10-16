@@ -117,7 +117,7 @@ export function ConversationReview({ state, onContinue, speak }: {
                   <span className="text-muted-foreground">{f.explanation}</span>
                 </div>
                 {speak && (
-                  <button type="button" aria-label="Hear the corrected version" onClick={() => speak(f.corrected)}
+                  <button type="button" aria-label={`Hear the corrected version: ${f.corrected}`} onClick={() => speak(f.corrected)}
                     className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground">
                     <Volume2 size={18} aria-hidden />
                   </button>
@@ -133,7 +133,7 @@ export function ConversationReview({ state, onContinue, speak }: {
       {review && fixes.length > 0 && <p className="font-semibold">{addedLine(review.errorsAdded)}</p>}
 
       <details className="rounded-xl border border-border p-3">
-        <summary className="min-h-11 cursor-pointer font-semibold leading-[2.75rem]">Show full conversation</summary>
+        <summary className="flex min-h-11 cursor-pointer items-center font-semibold">Show full conversation</summary>
         <ol aria-label="Your conversation" className="mt-3 flex flex-col gap-3">
           {state.turns.map((t) => {
             if (t.role === "partner") {

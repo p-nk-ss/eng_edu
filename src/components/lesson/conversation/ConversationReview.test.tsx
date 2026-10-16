@@ -49,9 +49,10 @@ describe("ConversationReview", () => {
   it("plays the corrected text through speak", () => {
     const speak = vi.fn();
     render(<ConversationReview state={analyzed()} onContinue={() => {}} speak={speak} />);
-    const buttons = within(fixedList()).getAllByRole("button", { name: "Hear the corrected version" });
+    const buttons = within(fixedList()).getAllByRole("button", { name: /^Hear the corrected version/ });
     expect(buttons).toHaveLength(3);
-    fireEvent.click(buttons[1]);
+    expect(within(fixedList()).getByRole("button", { name: "Hear the corrected version: went" })).toBeInTheDocument();
+    fireEvent.click(within(fixedList()).getByRole("button", { name: "Hear the corrected version: a very busy week" }));
     expect(speak).toHaveBeenCalledWith("a very busy week");
   });
 
@@ -73,6 +74,19 @@ describe("ConversationReview", () => {
     expect(fixedList().compareDocumentPosition(added) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue to exercises" }));
     expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it("orders the sections: what to review, fixed sentences, added line, Continue", () => {
+    render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
+    const order = [
+      screen.getByText("What to review"),
+      screen.getByText("Your sentences, fixed"),
+      screen.getByText("2 mistakes added to your review list"),
+      screen.getByRole("button", { name: "Continue to exercises" }),
+    ];
+    for (let i = 0; i < order.length - 1; i++) {
+      expect(order[i].compareDocumentPosition(order[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
   });
 
   it("uses the singular for one added mistake and says so when there is nothing to fix", () => {

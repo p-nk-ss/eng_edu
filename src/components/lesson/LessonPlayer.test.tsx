@@ -312,7 +312,7 @@ describe("LessonPlayer warm-up conversation", () => {
     expect(screen.getByText("Conversation: 10 turns on Work & careers")).toBeInTheDocument();
     start();
     expect(panel()).toHaveTextContent("Conversation panel L1 new");
-    expect(screen.queryByText(/^Exercise d of/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Exercise \d of/)).not.toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2");
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
 
