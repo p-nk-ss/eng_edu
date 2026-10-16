@@ -18,3 +18,12 @@ export const finishOutcome = (learnerTurns: number): "analyze" | "skip" => (lear
 
 /** Appended to the client turn stream (never persisted) when the partner drops mid-reply. */
 export const CONNECTION_LOST_MARKER = "\n[connection lost]";
+
+/**
+ * True when the last two partner turns (the opening one counts) both contain a question mark: the next
+ * partner reply is then told to ask no question at all.
+ */
+export function lastTwoPartnerTurnsAsked(history: { role: string; text: string }[]): boolean {
+  const partner = history.filter((t) => t.role === "partner");
+  return partner.length >= 2 && partner.slice(-2).every((t) => t.text.includes("?"));
+}

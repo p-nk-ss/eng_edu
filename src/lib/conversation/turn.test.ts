@@ -14,6 +14,7 @@ import type { QuickFix } from "../prompts/quickFix";
 
 const INTRO = "Hi! Let us talk about your working day and what you enjoy about it.";
 const WRAP = "This is the last reply";
+const NO_Q = "In THIS reply ask NO question at all";
 const H = '{"fix":null}\n';
 const lesson = {
   id: "L1",
@@ -149,7 +150,9 @@ describe("runTurn - streaming", () => {
     expect(a.system).toContain("Work & careers");
     expect(a.system).toContain("B1");
     expect(a.system).toContain("hiking, films");
-    expect(a.system).toContain("Present Perfect (Past with present result.)");
+    expect(a.system).toContain('the structure "Present Perfect"');
+    expect(a.system).not.toContain("Past with present result."); // M5c final: title only, no description
+    expect(a.system).not.toContain(NO_Q); // only one partner turn so far
     expect(a.system).toContain("deadline, colleague");
     expect(a.system).not.toContain("Who do you work with?"); // M5c: no questions list
     expect(a.system).not.toContain(WRAP);
@@ -164,6 +167,40 @@ describe("runTurn - streaming", () => {
       await readAll(await runTurn("L1", "hello", { db, stream: spy }));
       expect(spy.mock.calls[0][0].system?.includes(WRAP)).toBe(expected);
     }
+  });
+
+  it("forbids a question when the last two partner turns (the opening counts) both asked one", async () => {
+    const cases: [string, string, boolean][] = [
+      ["What do you do?", "Nice! Do you like it?", true],
+      ["What do you do.", "Nice! Do you like it?", false],
+      ["What do you do?", "Nice, I like my job too.", false],
+    ];
+    for (const [opening, reply, expected] of cases) {
+      __resetInFlight();
+      const { db, state } = await setup();
+      const sid = state.sessions[0].id;
+      state.turns[0].text = opening;
+      state.turns.push({ id: "lx", lessonId: "L1", sessionId: sid, role: "learner", text: "I test apps", turnIndex: 1, corrections: null, createdAt: new Date() });
+      state.turns.push({ id: "px", lessonId: "L1", sessionId: sid, role: "partner", text: reply, turnIndex: 2, corrections: null, createdAt: new Date() });
+      const spy = vi.fn((a: CompleteArgs) => gen(["ok"])());
+      await readAll(await runTurn("L1", "yes I do", { db, stream: spy, check: async () => null }));
+      expect(spy.mock.calls[0][0].system?.includes(NO_Q)).toBe(expected);
+    }
+  });
+
+  it("only the LAST two partner turns count: an older question does not forbid one", async () => {
+    const { db, state } = await setup();
+    const sid = state.sessions[0].id;
+    state.turns[0].text = "What do you do?";
+    const add = (id: string, role: "learner" | "partner", text: string, turnIndex: number) =>
+      state.turns.push({ id, lessonId: "L1", sessionId: sid, role, text, turnIndex, corrections: null, createdAt: new Date() });
+    add("l1", "learner", "I test apps", 1);
+    add("p1", "partner", "Nice, I like testing too.", 2);
+    add("l2", "learner", "cool", 3);
+    add("p2", "partner", "Which apps?", 4);
+    const spy = vi.fn((a: CompleteArgs) => gen(["ok"])());
+    await readAll(await runTurn("L1", "mobile ones", { db, stream: spy, check: async () => null }));
+    expect(spy.mock.calls[0][0].system).not.toContain(NO_Q);
   });
 
   it("early failure removes the learner turn and marks the session UNAVAILABLE", async () => {

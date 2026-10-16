@@ -14,7 +14,8 @@ const input: PartnerInput = {
   interests: "hiking, photography",
   theme: "weekend activities",
   intro: "The learner just got back from a trip.",
-  grammar: { title: "past simple", description: "regular and irregular verbs in the past" },
+  grammar: { title: "past simple" },
+  noQuestion: false,
   vocab: ["trail", "scenery"],
   wrapUp: false,
   history: baseHistory,
@@ -48,14 +49,28 @@ describe("conversationPartnerPrompt", () => {
     expect(system).toContain("B1");
   });
 
-  it("reacts first as a friendly colleague, asks at most one question, and has no questions list", () => {
+  it("has background targets, a two-part reply, one question at most, and no questions list", () => {
     const system = conversationPartnerPrompt(input).system ?? "";
     expect(system).toContain("friendly colleague");
-    expect(system).toContain("React first");
-    expect(system).toContain("At most one question");
-    expect(system).toContain("Some replies have no question");
-    expect(system).toContain("Never ask two questions");
-    expect(system).toContain("Stay on the thread");
+    expect(system).toContain(
+      'Lesson targets (background only): the structure "past simple" and the words trail, scenery. Use at most ONE of them per reply, and only where it fits what you would say anyway - most replies use none. Never change the topic or stack several examples of the structure to fit them in. Now and then, if it fits the thread, ask the kind of question whose natural answer would use them.',
+    );
+    expect(system).toContain(
+      "Each reply has two parts. First, react to what the learner just said: agree or disagree, give your own opinion, or share a short experience of your own - you are a colleague with your own life, not an interviewer.",
+    );
+    expect(system).toContain(
+      "Then EITHER ask ONE short question about something the learner just mentioned, OR end with a statement about yourself that the learner can answer. Use the question mark at most once.",
+    );
+    expect(system).toContain("Stay on the thread the learner opened; do not jump to a new topic.");
+    expect(system).toContain(
+      'Example with a question (do not copy it): "Oh no, a whole weekend on bugs! I had a week like that last month. Which one took the longest?"',
+    );
+    expect(system).toContain(
+      'Example without a question (do not copy it): "That sounds exhausting. After a release like that I always need a quiet evening and a long walk."',
+    );
+    expect(system).not.toContain("Gently create chances");
+    expect(system).not.toContain("React first");
+    expect(system).not.toContain("roughly every third reply");
     expect(system).toContain("The learner just got back from a trip.");
     expect(system).toContain("quick fix");
     expect(system).not.toContain("Ideas you may ask about");
@@ -86,10 +101,30 @@ describe("conversationPartnerPrompt", () => {
     }
   });
 
-  it("produces no null/undefined text when grammar has no description", () => {
-    const system = conversationPartnerPrompt({ ...input, grammar: { title: "past simple", description: null } }).system ?? "";
-    expect(system).not.toMatch(/null/i);
-    expect(system).not.toMatch(/undefined/i);
-    expect(system).toContain("past simple");
+  it("omits the empty target parts: grammar only, vocab only, neither", () => {
+    const grammarOnly = conversationPartnerPrompt({ ...input, vocab: [] }).system ?? "";
+    expect(grammarOnly).toContain('Lesson targets (background only): the structure "past simple". Use at most ONE of them per reply');
+    expect(grammarOnly).not.toContain("the words");
+
+    const vocabOnly = conversationPartnerPrompt({ ...input, grammar: null }).system ?? "";
+    expect(vocabOnly).toContain("Lesson targets (background only): the words trail, scenery. Use at most ONE of them per reply");
+    expect(vocabOnly).not.toContain("structure");
+    expect(vocabOnly).toContain("Never change the topic to fit them in.");
+
+    const neither = conversationPartnerPrompt({ ...input, grammar: null, vocab: [] }).system ?? "";
+    expect(neither).not.toContain("Lesson targets");
+    expect(neither).toContain("Each reply has two parts.");
+  });
+
+  it("never sends a grammar description (title only)", () => {
+    const withExtra = { ...input, grammar: { title: "past simple", description: "SECRET DESCRIPTION" } as PartnerInput["grammar"] };
+    const system = conversationPartnerPrompt(withExtra).system ?? "";
+    expect(system).not.toContain("SECRET DESCRIPTION");
+  });
+
+  it("forbids any question in this reply only when noQuestion is true", () => {
+    const NO_Q = "In THIS reply ask NO question at all: end with a statement about yourself.";
+    expect(conversationPartnerPrompt({ ...input, noQuestion: true }).system).toContain(NO_Q);
+    expect(conversationPartnerPrompt({ ...input, noQuestion: false }).system).not.toContain(NO_Q);
   });
 });

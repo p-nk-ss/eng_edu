@@ -6,7 +6,15 @@ import { conversationPartnerPrompt } from "../prompts/conversationPartner";
 import type { QuickFix } from "../prompts/quickFix";
 import { createOneQuestionGuard } from "./oneQuestion";
 import { checkTurn } from "./quickFix";
-import { canSend, CONNECTION_LOST_MARKER, learnerTurnCount, MAX_TURN_CHARS, shouldWrapUp, type ConversationStatusName } from "./rules";
+import {
+  canSend,
+  CONNECTION_LOST_MARKER,
+  lastTwoPartnerTurnsAsked,
+  learnerTurnCount,
+  MAX_TURN_CHARS,
+  shouldWrapUp,
+  type ConversationStatusName,
+} from "./rules";
 import {
   defaultDb,
   LessonNotFoundError,
@@ -64,7 +72,7 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
     // Prompt context first: a DB error here must not leave an orphaned learner row.
     const history = [...turns.map((t) => ({ role: t.role, text: t.text })), { role: "learner" as const, text: learnerText }];
     const ctx = await promptContext(lesson.theme, lesson.plan, db);
-    const args = conversationPartnerPrompt({ ...ctx, wrapUp: shouldWrapUp(learnerTurnCount(history)), history });
+    const args = conversationPartnerPrompt({ ...ctx, noQuestion: lastTwoPartnerTurnsAsked(history), wrapUp: shouldWrapUp(learnerTurnCount(history)), history });
 
     const nextIndex = (turns.length ? turns[turns.length - 1].turnIndex : -1) + 1;
     const learner = await db.conversationTurn.create({
@@ -218,7 +226,7 @@ async function promptContext(theme: string | null, rawPlan: unknown, db: Convers
 
   const topicId = plan?.meta?.grammarTopicId ?? null;
   const topic = topicId
-    ? await db.grammarTopic.findUnique({ where: { id: topicId }, select: { title: true, name: true, description: true } })
+    ? await db.grammarTopic.findUnique({ where: { id: topicId }, select: { title: true, name: true } })
     : null;
 
   const vocabIds = plan?.meta?.vocabIds ?? [];
@@ -230,7 +238,7 @@ async function promptContext(theme: string | null, rawPlan: unknown, db: Convers
     interests: profile?.interests ?? "",
     theme: THEMES.find((t) => t.key === theme)?.label ?? null,
     intro: warmup?.intro ?? "",
-    grammar: topic ? { title: topic.title ?? topic.name, description: topic.description ?? null } : null,
+    grammar: topic ? { title: topic.title ?? topic.name } : null,
     vocab: vocabIds.flatMap((id) => (headwordById.has(id) ? [headwordById.get(id)!] : [])),
   };
 }

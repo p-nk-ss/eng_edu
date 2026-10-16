@@ -74,6 +74,12 @@ sent only once the partner's first delta has arrived, so a 503 can still be retu
 - Stay on the thread the learner opened; do not jump to unrelated topics; never ask two questions.
 - The list of warm-up "questions" is no longer sent; the theme, the warm-up intro and the lesson's
   grammar/vocab targets remain (used naturally, never as a drill).
+- Final-review revision: the grammar/vocab targets are "background only" (at most one per reply, most
+  replies use none; the grammar description is no longer sent - title only); each reply has two
+  parts (react, then EITHER one short question OR a statement about yourself), with one example of
+  each; `PartnerInput.noQuestion` - set in code (`lastTwoPartnerTurnsAsked`, `rules.ts`) when the
+  last two partner turns (the opening counts) both contain "?" - adds "In THIS reply ask NO question
+  at all".
 - Still: never correct, explain or teach (the app's quick fix does that); 2-4 short sentences; plain
   text; `/no_think`; wrap-up on the reply to the 10th learner turn.
 - **Code guard** (`src/lib/conversation/oneQuestion.ts`, pure, streaming): once a sentence ending in

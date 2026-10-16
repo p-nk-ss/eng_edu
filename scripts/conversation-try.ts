@@ -24,7 +24,6 @@ const SYNTHETIC = {
   intro: "Let's talk about your work. What does a typical day look like for you?",
   grammarId: "g1",
   grammarTitle: "Past Perfect (had done)",
-  grammarDescription: "an action completed before another past action",
   vocab: ["deadline", "colleague"],
 } as const;
 
@@ -100,7 +99,7 @@ async function main() {
   const { conversationPartnerPrompt } = await import("../src/lib/prompts/conversationPartner");
   const { conversationAnalysisPrompt, conversationAnalysisSchema } = await import("../src/lib/prompts/conversationAnalysis");
   const { checkTurn } = await import("../src/lib/conversation/quickFix");
-  const { MIN_TURNS_FOR_REVIEW, shouldWrapUp } = await import("../src/lib/conversation/rules");
+  const { lastTwoPartnerTurnsAsked, MIN_TURNS_FOR_REVIEW, shouldWrapUp } = await import("../src/lib/conversation/rules");
 
   const turns: Turn[] = [{ id: "t1", role: "partner", text: SYNTHETIC.intro }];
   console.log(`Partner: ${SYNTHETIC.intro}\n`);
@@ -136,7 +135,8 @@ async function main() {
         interests: SYNTHETIC.interests,
         theme: SYNTHETIC.theme,
         intro: SYNTHETIC.intro,
-        grammar: { title: SYNTHETIC.grammarTitle, description: SYNTHETIC.grammarDescription },
+        grammar: { title: SYNTHETIC.grammarTitle },
+        noQuestion: lastTwoPartnerTurnsAsked(turns),
         vocab: [...SYNTHETIC.vocab],
         wrapUp: shouldWrapUp(learnerTurns),
         history: turns.map((t) => ({ role: t.role, text: t.text })),

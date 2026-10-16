@@ -8,8 +8,11 @@ export interface PartnerInput {
   interests: string;
   theme: string | null;
   intro: string;
-  grammar: { title: string; description: string | null } | null;
+  /** The lesson's grammar structure (title only - the description made the partner drill it). */
+  grammar: { title: string } | null;
   vocab: string[];
+  /** True when the last two partner replies both asked a question: this reply must not ask one. */
+  noQuestion: boolean;
   wrapUp: boolean;
   history: { role: "partner" | "learner"; text: string }[];
 }
@@ -21,30 +24,27 @@ function buildSystem(input: PartnerInput): string {
     `${themeSentence} Learner interests: ${input.interests}.`;
   const line2 = `Opening context: ${input.intro}`;
 
-  const grammarPart = input.grammar
-    ? input.grammar.description
-      ? `${input.grammar.title} (${input.grammar.description})`
-      : input.grammar.title
-    : null;
-  const vocabPart = input.vocab.length ? input.vocab.join(", ") : null;
-
   const lines = [line1, line2];
 
-  if (grammarPart && vocabPart) {
-    lines.push(`Gently create chances for the learner to use ${grammarPart} and these words: ${vocabPart}. Use them yourself naturally, never as a drill.`);
-  } else if (grammarPart) {
-    lines.push(`Gently create chances for the learner to use ${grammarPart}. Use it yourself naturally, never as a drill.`);
-  } else if (vocabPart) {
-    lines.push(`Gently create chances for the learner to use these words: ${vocabPart}. Use them yourself naturally, never as a drill.`);
+  const targets = [
+    input.grammar ? `the structure "${input.grammar.title}"` : null,
+    input.vocab.length ? `the words ${input.vocab.join(", ")}` : null,
+  ].filter((t): t is string => t !== null);
+  if (targets.length) {
+    lines.push(
+      `Lesson targets (background only): ${targets.join(" and ")}. Use at most ONE of them per reply, and only where it fits what you would say anyway - most replies use none. Never change the topic${input.grammar ? " or stack several examples of the structure" : ""} to fit them in. Now and then, if it fits the thread, ask the kind of question whose natural answer would use them.`,
+    );
   }
 
   lines.push(
-    "React first to what the learner just said: agree or disagree, give a short opinion, or share a brief example or experience of your own.",
+    "Each reply has two parts. First, react to what the learner just said: agree or disagree, give your own opinion, or share a short experience of your own - you are a colleague with your own life, not an interviewer.",
+    "Then EITHER ask ONE short question about something the learner just mentioned, OR end with a statement about yourself that the learner can answer. Use the question mark at most once.",
+    "Stay on the thread the learner opened; do not jump to a new topic.",
+    'Example with a question (do not copy it): "Oh no, a whole weekend on bugs! I had a week like that last month. Which one took the longest?"',
+    'Example without a question (do not copy it): "That sounds exhausting. After a release like that I always need a quiet evening and a long walk."',
   );
-  lines.push(
-    "At most one question per reply. Some replies have no question at all - roughly every third reply, end with a statement that invites the learner to continue instead.",
-  );
-  lines.push("Stay on the thread the learner opened; do not jump to unrelated topics. Never ask two questions.");
+  if (input.noQuestion) lines.push("In THIS reply ask NO question at all: end with a statement about yourself.");
+
   lines.push("Reply in 2-4 short sentences in a natural spoken register. Plain text only - no markdown, emojis, lists or stage directions.");
   lines.push(
     'Never correct the learner, no grammar explanations, no teaching - even if asked (the app shows its own quick fix); say "We\'ll review everything at the end" and keep talking.',

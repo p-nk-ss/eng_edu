@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import { canSend, finishOutcome, learnerTurnCount, shouldWrapUp, MAX_TURNS, TARGET_TURNS } from "./rules";
+import { canSend, finishOutcome, lastTwoPartnerTurnsAsked, learnerTurnCount, shouldWrapUp, MAX_TURNS, TARGET_TURNS } from "./rules";
 
 describe("conversation rules", () => {
   it("counts learner turns only", () => {
@@ -24,5 +24,19 @@ describe("conversation rules", () => {
   it("analyses from 2 learner turns", () => {
     expect(finishOutcome(1)).toBe("skip");
     expect(finishOutcome(2)).toBe("analyze");
+  });
+});
+
+describe("lastTwoPartnerTurnsAsked", () => {
+  const p = (text: string) => ({ role: "partner", text });
+  const l = (text: string) => ({ role: "learner", text });
+  it("is true only when the last two partner turns both contain a question mark", () => {
+    expect(lastTwoPartnerTurnsAsked([p("Hi, how are you?"), l("fine"), p("Cool. Busy day?"), l("yes")])).toBe(true);
+    expect(lastTwoPartnerTurnsAsked([p("Hi there."), l("fine"), p("Busy day?"), l("yes")])).toBe(false);
+    expect(lastTwoPartnerTurnsAsked([p("Hi?"), l("a"), p("Nice."), l("b"), p("Why?"), l("c")])).toBe(false);
+  });
+  it("is false with fewer than two partner turns", () => {
+    expect(lastTwoPartnerTurnsAsked([])).toBe(false);
+    expect(lastTwoPartnerTurnsAsked([p("How are you?"), l("fine?")])).toBe(false);
   });
 });
