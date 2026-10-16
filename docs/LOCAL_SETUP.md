@@ -99,8 +99,9 @@ The conversation partner runs on **LM Studio**'s OpenAI-compatible server.
    > choice here. `Q4_K_M` (~9 GB) or an 8B model are lighter/faster alternatives if you want more
    > VRAM headroom.
 3. Load the model with **all layers offloaded to GPU** (14B/Q6 fits whole) and set **Context
-   Length to 8192** (CLI: `lms load qwen/qwen3-14b --gpu max -c 8192 --parallel 1`; partial offload
-   dropped speed from ~48 to ~10 tok/s, and `--parallel 1` avoids splitting the context) (up to 16384). Don't push context to 32k+: the 14B KV-cache is ~160 KB/token,
+   Length to 8192** (up to 16384). CLI equivalent:
+   `lms load qwen/qwen3-14b --gpu max -c 8192 --parallel 1` (partial offload dropped speed from
+   ~48 to ~10 tok/s; `--parallel 1` avoids splitting the context). Don't push context to 32k+: the 14B KV-cache is ~160 KB/token,
    so a large context spills out of 16 GB into CPU offload and blows the latency budget
    (see `SPEC.md` §Voice Stack). Optionally set **KV cache quantization → Q8_0** for more context
    at the same VRAM. On the **RX 9070 XT**, LM Studio uses a **Vulkan** runtime by default on
@@ -128,28 +129,33 @@ Use a ready-made **kokoro-fastapi** service (wraps Kokoro-82M with an HTTP + str
 Everything lives in the git-ignored `.kokoro/` folder (Python 3.12 required):
 
 ```powershell
-git clone https://github.com/remsky/Kokoro-FastAPI .kokoro/Kokoro-FastAPI
-py -3.12 -m venv .kokoro/venv
-.kokoro/venv/Scripts/python -m pip install uv
-# CPU build, caches kept inside .kokoro/cache
-cd .kokoro/Kokoro-FastAPI
-uv pip install -e ".[cpu]"
-# espeak-ng 1.52.0: extract the MSI without installing it
-msiexec /a espeak-ng.msi /qn TARGETDIR=<project>.kokoroespeak
-# model weights
-python docker/scripts/download_model.py --output api/src/models/v1_0
-```
-
-Start it (from `.kokoro/Kokoro-FastAPI`, with the venv active) with these environment variables:
+Run from the project root in PowerShell:
 
 ```powershell
-$env:PHONEMIZER_ESPEAK_LIBRARY = "<project>.kokoroespeakeSpeak NGlibespeak-ng.dll"
-$env:ESPEAK_DATA_PATH = "<project>.kokoroespeakeSpeak NGespeak-ng-data"
+git clone --depth 1 https://github.com/remsky/Kokoro-FastAPI .kokoro\Kokoro-FastAPI
+py -3.12 -m venv .kokoro\venv
+.kokoro\venv\Scripts\python.exe -m pip install --upgrade pip uv
+# CPU build; the uv cache stays inside .kokoro\cache
+$env:UV_CACHE_DIR = "$PWD\.kokoro\cache\uv"; $env:VIRTUAL_ENV = "$PWD\.kokoro\venv"
+Push-Location .kokoro\Kokoro-FastAPI; ..\venv\Scripts\uv.exe pip install -e ".[cpu]"; ..\venv\Scripts\python.exe docker\scripts\download_model.py --output api\src\models\v1_0; Pop-Location
+# espeak-ng 1.52.0: extract the MSI into .kokoro\espeak without installing it
+Invoke-WebRequest https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi -OutFile .kokoro\espeak-ng.msi
+msiexec /a "$PWD\.kokoro\espeak-ng.msi" /qn TARGETDIR="$PWD\.kokoro\espeak"
+```
+
+Start it (from the project root) with these environment variables; calling the venv's python
+directly is enough, no activation needed:
+
+```powershell
+$root = "$PWD\.kokoro\Kokoro-FastAPI"
+$env:PHONEMIZER_ESPEAK_LIBRARY = "$PWD\.kokoro\espeak\eSpeak NG\libespeak-ng.dll"
+$env:ESPEAK_DATA_PATH = "$PWD\.kokoro\espeak\eSpeak NG\espeak-ng-data"
 $env:PYTHONUTF8 = "1"; $env:USE_GPU = "false"
-$env:PROJECT_ROOT = (Get-Location).Path
-$env:PYTHONPATH = "$env:PROJECT_ROOT;$env:PROJECT_ROOTapi"
+$env:PROJECT_ROOT = $root
+$env:PYTHONPATH = "$root;$root\api"
 $env:MODEL_DIR = "src/models"; $env:VOICES_DIR = "src/voices/v1_0"
-python -m uvicorn api.src.main:app --host 127.0.0.1 --port 8880
+$python = "$PWD\.kokoro\venv\Scripts\python.exe"
+Push-Location $root; & $python -m uvicorn api.src.main:app --host 127.0.0.1 --port 8880; Pop-Location
 ```
 
 On CPU Kokoro synthesises a sentence in ~0.7-1.1 s; measured end-to-end voice latency is ~2.1 s.

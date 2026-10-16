@@ -82,7 +82,10 @@ async function streamPartnerReply(
     if (next.done) break;
     emit(next.value);
   }
-  if (!stopped) {
+  if (stopped) {
+    // Cancel the generation so LM Studio stops producing tokens nobody will read.
+    await iterator.return?.().catch(() => {});
+  } else {
     const rest = guard.flush();
     process.stdout.write(rest);
     reply += rest;
