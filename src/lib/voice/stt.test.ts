@@ -302,6 +302,72 @@ describe("createWebSpeechInput", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
+    it("no-speech ends do not use up the empty-restart budget; the idle window bounds them", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      for (let i = 0; i < 5; i++) {
+        vi.advanceTimersByTime(5000);
+        rec().error("no-speech");
+        rec().end();
+      }
+      expect(FakeRecognition.instances).toHaveLength(6);
+      vi.advanceTimersByTime(29_000 - 25_000);
+      expect(h.onEnd).not.toHaveBeenCalled();
+      expect(rec().stopped).toBe(0);
+      vi.advanceTimersByTime(1000);
+      expect(rec().stopped).toBe(1);
+      rec().end();
+      expect(h.onError).not.toHaveBeenCalled();
+      expect(h.onEnd).toHaveBeenCalledTimes(1);
+      expect(h.onEnd).toHaveBeenCalledWith("idle");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("interim words survive a restart and are kept once", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().result([{ t: "I think that", final: false }]);
+      rec().end();
+      expect(FakeRecognition.instances).toHaveLength(2);
+      rec().result([{ t: "it is fine", final: false }]);
+      expect(h.onInterim).toHaveBeenLastCalledWith("I think that it is fine");
+      rec().result([{ t: "it is fine", final: true }]);
+      input.stop();
+      rec().end();
+      expect(h.onFinal).toHaveBeenCalledTimes(1);
+      expect(h.onFinal).toHaveBeenCalledWith("I think that it is fine");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("an interim later finalised in the same recognition is not duplicated on restart", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().result([{ t: "I think that", final: false }]);
+      rec().result([{ t: "I think that", final: true }]);
+      rec().end();
+      input.stop();
+      rec().end();
+      expect(h.onFinal).toHaveBeenCalledWith("I think that");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("a result after a no-speech error on the same recognition cancels the grace abort", () => {
+      const { input, h, rec } = setup();
+      input.start(h);
+      rec().error("no-speech");
+      vi.advanceTimersByTime(GRACE_MS - 1);
+      rec().result([{ t: "hi", final: true }]);
+      vi.advanceTimersByTime(GRACE_MS);
+      expect(rec().aborted).toBe(0);
+      expect(FakeRecognition.instances).toHaveLength(1);
+      expect(h.onEnd).not.toHaveBeenCalled();
+      input.stop();
+      rec().end();
+      expect(h.onFinal).toHaveBeenCalledWith("hi");
+      expect(h.onEnd).toHaveBeenCalledWith("user");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it("a restart whose start() throws reports failed and ends with error, keeping finals", () => {
       const { input, h, rec } = setup();
       input.start(h);

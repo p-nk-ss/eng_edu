@@ -100,6 +100,10 @@ export function createWebSpeechInput(
       let stopping = false; // user/idle stop or an error: the next end finishes instead of restarting
       let done = false;
       let emptyRestarts = 0; // consecutive restarts without any result in between
+      // Per recognition: Chrome reported no-speech (its own pause timeout, possibly shorter than ours),
+      // and the trailing interim text that no final has replaced yet.
+      let noSpeechEnd = false;
+      let lastInterim = "";
       let idleTimer: ReturnType<SttWindow["setTimeout"]> | null = null;
       let graceTimer: ReturnType<SttWindow["setTimeout"]> | null = null;
 
@@ -149,13 +153,17 @@ export function createWebSpeechInput(
           finish();
           return;
         }
-        if (emptyRestarts >= MAX_EMPTY_RESTARTS) {
-          reason = "service";
-          finish();
-          return;
+        // A no-speech end is a thinking pause, bounded by the idle timer: it never uses up the budget.
+        if (!noSpeechEnd) {
+          if (emptyRestarts >= MAX_EMPTY_RESTARTS) {
+            reason = "service";
+            finish();
+            return;
+          }
+          emptyRestarts++;
         }
-        emptyRestarts++;
-        committed = finalsText();
+        // Words still interim when Chrome ended the recognition would otherwise be lost.
+        committed = join(finalsText(), lastInterim);
         finalsByIndex = [];
         if (rec) detach(rec);
         spawn();
@@ -204,10 +212,15 @@ export function createWebSpeechInput(
         r.lang = "en-US";
         r.interimResults = true;
         r.continuous = true;
+        noSpeechEnd = false;
+        lastInterim = "";
 
         r.onresult = (e) => {
           if (done || rec !== r) return;
           emptyRestarts = 0;
+          noSpeechEnd = false;
+          // speech came after all: a pending grace abort (from a no-speech error) is cancelled
+          if (!stopping) clearGrace();
           let interim = "";
           for (let i = e.resultIndex; i < e.results.length; i++) {
             const res = e.results[i];
@@ -215,12 +228,14 @@ export function createWebSpeechInput(
             if (res.isFinal) finalsByIndex[i] = t;
             else interim = join(interim, t);
           }
+          lastInterim = interim;
           h.onInterim(join(finalsText(), interim));
           armIdle();
         };
         r.onerror = (e) => {
           if (done || rec !== r) return;
           // no-speech is not an error: the end that follows restarts the recognition
+          if (e?.error === "no-speech") noSpeechEnd = true;
           const kind = mapError(e?.error);
           if (kind) fail(kind);
           armGrace();
