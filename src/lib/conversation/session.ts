@@ -29,6 +29,14 @@ export class PartnerUnavailableError extends Error {
   }
 }
 
+/** The client went away (e.g. Skip) after the quick-fix check and before the partner call started. */
+export class TurnAbortedError extends Error {
+  constructor() {
+    super("Turn aborted by the client");
+    this.name = "TurnAbortedError";
+  }
+}
+
 export interface WarmupReview {
   topIssues: string[];
   counts: { minor: number; moderate: number; major: number };

@@ -7,7 +7,7 @@ vi.mock("@/lib/llm", () => ({ stream: vi.fn(), complete: vi.fn(async () => "{\"f
 import type { CompleteArgs } from "../llm/types";
 import { makeFakeDb, type FakeState } from "./fakeConversationDb";
 import { MAX_TURN_CHARS } from "./rules";
-import { LessonNotFoundError, PartnerUnavailableError, startWarmup, TurnRejectedError } from "./session";
+import { LessonNotFoundError, PartnerUnavailableError, startWarmup, TurnAbortedError, TurnRejectedError } from "./session";
 import { __resetInFlight, runTurn } from "./turn";
 import { checkTurn } from "./quickFix";
 import type { QuickFix } from "../prompts/quickFix";
@@ -376,6 +376,30 @@ describe("runTurn - quick fix header", () => {
     expect(err.reason).toBe("busy");
     release(null);
     expect(await readAll(await pending)).toBe(H + "a");
+  });
+
+  it("a request aborted during the check never calls the partner, keeps the learner turn and releases the guard", async () => {
+    const { db, state } = await setup();
+    const ac = new AbortController();
+    const stream = vi.fn(() => gen(["never"])());
+    const check = async () => {
+      ac.abort();
+      return FIX;
+    };
+    const err = await runTurn("L1", "I goed home", { db, stream, check, signal: ac.signal }).catch((e) => e);
+    expect(err).toBeInstanceOf(TurnAbortedError);
+    expect(stream).not.toHaveBeenCalled();
+    expect(state.turns.filter((t) => t.role === "learner").map((t) => t.text)).toEqual(["I goed home"]);
+    expect(state.turns.some((t) => t.role === "partner" && t.turnIndex > 0)).toBe(false);
+    expect(state.sessions[0].status).toBe("ACTIVE");
+    // guard released: the next turn is accepted
+    expect(await readAll(await runTurn("L1", "again", { db, stream: gen(["ok"]), check: async () => null }))).toBe(H + "ok");
+  });
+
+  it("a signal that is not aborted changes nothing", async () => {
+    const { db } = await setup();
+    const ac = new AbortController();
+    expect(await readAll(await runTurn("L1", "hello", { db, stream: gen(["Hi."]), check: async () => null, signal: ac.signal }))).toBe(H + "Hi.");
   });
 
   it("early partner failure removes the learner turn with its quick fix; nothing is streamed", async () => {

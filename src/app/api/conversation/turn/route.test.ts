@@ -8,7 +8,7 @@ vi.mock("@/lib/conversation/session", async (orig) => ({
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
 import { runTurn } from "@/lib/conversation/turn";
-import { LessonNotFoundError, PartnerUnavailableError, TurnRejectedError } from "@/lib/conversation/session";
+import { LessonNotFoundError, PartnerUnavailableError, TurnAbortedError, TurnRejectedError } from "@/lib/conversation/session";
 import { POST } from "./route";
 
 const req = (body: unknown) =>
@@ -79,7 +79,7 @@ describe("POST /api/conversation/turn", () => {
     const body = await res.text();
     expect(body.split("\n")[0]).toBe('{"fix":null}');
     expect(body).toBe('{"fix":null}\nHello there');
-    expect(runTurn).toHaveBeenCalledWith("l1", "hi");
+    expect(runTurn).toHaveBeenCalledWith("l1", "hi", { signal: expect.any(AbortSignal) });
   });
 
   it("500 on an unexpected error", async () => {
@@ -87,5 +87,16 @@ describe("POST /api/conversation/turn", () => {
     const res = await POST(req({ lessonId: "l1", text: "hi" }));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "boom" });
+  });
+
+  it("passes the request signal and answers an aborted turn with a quiet empty 499", async () => {
+    vi.mocked(runTurn).mockRejectedValue(new TurnAbortedError());
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await POST(req({ lessonId: "l1", text: "hi" }));
+    expect(res.status).toBe(499);
+    expect(await res.text()).toBe("");
+    expect(warn).not.toHaveBeenCalled();
+    expect(vi.mocked(runTurn).mock.calls[0][2]?.signal).toBeInstanceOf(AbortSignal);
+    warn.mockRestore();
   });
 });

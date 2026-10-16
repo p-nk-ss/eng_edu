@@ -222,9 +222,10 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
       } catch {
         lost = true;
       }
-      takeHeader(true); // a body that ended inside (or right after) the header line
-      // skipped mid-reply: keep what arrived, no connection notice
+      // skipped mid-reply: keep what arrived, no connection notice, and never a quick fix from a header
+      // that was still incomplete when the learner skipped
       if (abort.signal.aborted) return keepPartial();
+      takeHeader(true); // a body that ended inside (or right after) the header line
       if (received.endsWith(CONNECTION_LOST)) {
         lost = true;
         received = received.slice(0, -CONNECTION_LOST.length);

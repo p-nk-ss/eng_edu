@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { LessonNotFoundError, PartnerUnavailableError, TurnRejectedError } from "@/lib/conversation/session";
+import { LessonNotFoundError, PartnerUnavailableError, TurnAbortedError, TurnRejectedError } from "@/lib/conversation/session";
 import { runTurn } from "@/lib/conversation/turn";
 
 export const runtime = "nodejs";
@@ -17,12 +17,14 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({ error: "Body must be { lessonId: string, text: string }" }, { status: 400 });
   }
   try {
-    const stream = await runTurn(body.lessonId, body.text);
+    const stream = await runTurn(body.lessonId, body.text, { signal: req.signal });
     return new Response(stream, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof TurnRejectedError) {
       return NextResponse.json({ error: e.reason }, { status: e.reason === "invalid" ? 400 : 409 });
     }
+    // The client aborted (Skip) before the partner started: nobody reads this, so answer quietly.
+    if (e instanceof TurnAbortedError) return new Response(null, { status: 499 });
     if (e instanceof LessonNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     if (e instanceof PartnerUnavailableError) {
       console.warn("conversation/turn 503:", e.message);

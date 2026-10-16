@@ -264,6 +264,30 @@ describe("ConversationPanel", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("Skip while the quick-fix header is still incomplete: no quick fix is shown or voiced afterwards", async () => {
+    const s = manualStream();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(s.res)
+      .mockResolvedValueOnce(json({ status: "SKIPPED", turns: [], review: null }));
+    vi.stubGlobal("fetch", fetchMock);
+    const voice = quietVoice();
+    const enqueue = vi.fn();
+    const speakAll = vi.fn();
+    voice.player = { ...voice.player!, enqueue, speakAll };
+    const onDone = vi.fn();
+    render(<ConversationPanel voice={voice} lessonId="L1" initial={active(2)} onDone={onDone} />);
+    type("I goed to work.");
+    enter();
+    // the whole header JSON arrived, but not its newline yet
+    s.push(JSON.stringify({ fix: { original: "goed", corrected: "went", note: "Irregular past tense." } }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Skip conversation" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(screen.queryAllByText("Quick fix:")).toHaveLength(0);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(speakAll).not.toHaveBeenCalled();
+  });
+
   it("Finish analyses, then shows the review; Continue calls onDone", async () => {
     let resolve!: (r: Response) => void;
     const fetchMock = vi.fn().mockReturnValueOnce(new Promise<Response>((r) => { resolve = r; }));

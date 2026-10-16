@@ -21,6 +21,7 @@ import {
   loadTurns,
   loadWarmupSession,
   PartnerUnavailableError,
+  TurnAbortedError,
   TurnRejectedError,
   type ConversationDb,
 } from "./session";
@@ -30,6 +31,8 @@ export interface TurnDeps {
   stream?: (args: CompleteArgs) => AsyncIterable<string>;
   /** Quick-fix check of the learner text (default: checkTurn, local model, 4 s timeout). */
   check?: (text: string, ctx: { level: string }) => Promise<QuickFix | null>;
+  /** The request's abort signal: aborted after the check (e.g. Skip) -> no partner call, TurnAbortedError. */
+  signal?: AbortSignal;
 }
 
 /** Single-flight guard: lessons with a turn in progress (from validation until the stream finishes). */
@@ -96,6 +99,10 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
         fix = null;
       }
     }
+
+    // The learner left (Skip) while the check ran: keep the learner turn as is and never start the
+    // partner (LM Studio runs one request at a time). The guard is released in the outer finally.
+    if (deps.signal?.aborted) throw new TurnAbortedError();
 
     // Pull the first delta before answering, so an unreachable partner is a clean error (no header sent).
     let iterator: AsyncIterator<string>;
