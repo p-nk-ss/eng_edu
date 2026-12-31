@@ -78,7 +78,7 @@ export function createWebSpeechInput(
   const supported = !!win && !insecure && typeof Ctor === "function";
   const unsupportedReason: SttUnsupportedReason | undefined = supported ? undefined : insecure ? "insecure" : "missing";
 
-  let active: { stop: () => void } | null = null;
+  let active: { stop(): void; stopping(): boolean; finishNow(): void } | null = null;
 
   return {
     supported,
@@ -88,7 +88,10 @@ export function createWebSpeechInput(
         h.onError("failed");
         return;
       }
-      if (active) return;
+      if (active) {
+        if (!active.stopping()) return;
+        active.finishNow(); // stopped but still waiting for its end event: it must not swallow this start
+      }
 
       const Recognition = Ctor;
       // One learner session (start() .. onEnd) may span several recognitions: Chrome ends continuous
@@ -170,19 +173,21 @@ export function createWebSpeechInput(
         if (rec) detach(rec);
         spawn();
       };
+      const abortCurrent = () => {
+        const r = rec;
+        if (!r) return;
+        detach(r); // a synchronous onend from abort() must not end/restart twice
+        try {
+          r.abort?.();
+        } catch {
+          /* ignore */
+        }
+      };
       const armGrace = () => {
         if (graceTimer !== null) return;
         graceTimer = win.setTimeout(() => {
           graceTimer = null;
-          const r = rec;
-          if (r) {
-            detach(r); // a synchronous onend from abort() must not end/restart twice
-            try {
-              r.abort?.();
-            } catch {
-              /* ignore */
-            }
-          }
+          abortCurrent();
           handleEnd();
         }, GRACE_MS);
       };
@@ -253,7 +258,14 @@ export function createWebSpeechInput(
         }
       }
 
-      active = { stop: () => beginStop("user") };
+      active = {
+        stop: () => beginStop("user"),
+        stopping: () => stopping,
+        finishNow: () => {
+          abortCurrent();
+          finish();
+        },
+      };
       armIdle();
       spawn();
     },

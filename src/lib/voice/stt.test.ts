@@ -175,6 +175,32 @@ describe("createWebSpeechInput", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("a start while the previous session is still closing finishes it and listens again", () => {
+    const { input, h: first } = setup();
+    const second = { onInterim: vi.fn(), onFinal: vi.fn(), onEnd: vi.fn(), onError: vi.fn() } satisfies SpeechHandlers;
+    input.start(first);
+    const old = FakeRecognition.instances[0];
+    old.result([{ t: "old words", final: true }]);
+    input.stop(); // no end event yet
+    input.start(second);
+
+    expect(old.aborted).toBe(1);
+    expect(first.onFinal).toHaveBeenCalledTimes(1);
+    expect(first.onFinal).toHaveBeenCalledWith("old words");
+    expect(first.onEnd).toHaveBeenCalledTimes(1);
+    expect(first.onEnd).toHaveBeenCalledWith("user");
+    expect(FakeRecognition.instances).toHaveLength(2);
+    expect(FakeRecognition.instances[1].started).toBe(1);
+
+    old.end(); // the late end of the old recognition changes nothing
+    vi.advanceTimersByTime(GRACE_MS);
+    FakeRecognition.instances[1].result([{ t: "new words", final: false }]);
+    expect(second.onInterim).toHaveBeenCalledWith("new words");
+    expect(second.onEnd).not.toHaveBeenCalled();
+    expect(first.onInterim).not.toHaveBeenCalledWith("new words");
+    expect(first.onEnd).toHaveBeenCalledTimes(1);
+  });
+
   it("creates a fresh recognition for each session", () => {
     const { input, h, rec } = setup();
     input.start(h);
