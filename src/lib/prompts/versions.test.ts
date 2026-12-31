@@ -49,11 +49,13 @@ const PROMPTS: { name: string; version: number; args: CompleteArgs; known: Recor
   {
     name: "SCENARIO_PARTNER",
     version: SCENARIO_PARTNER_PROMPT_VERSION,
-    args: scenarioPartnerPrompt({
-      level: "B1", scenario: { role: "You are a guest.", goal: "Get a refund." }, grammar: { title: "Past Simple" }, vocab: ["deadline"], wrapUp: true,
-      history: [{ role: "partner", text: "Hi!" }, { role: "learner", text: "Hello." }],
-    }),
-    known: { 1: "3ce49d7fa8b7de76" },
+    args: {
+      messages: [],
+      system: (["open", "decide", "decided"] as const).map((stage) => scenarioPartnerPrompt({
+        level: "B1", scenario: { role: "You are a guest.", goal: "Get a refund." }, grammar: { title: "Past Simple" }, vocab: ["deadline"], stage, history: [],
+      }).system).join("\n---\n"),
+    },
+    known: { 1: "4b5e3c577f346189" },
   },
 ];
 

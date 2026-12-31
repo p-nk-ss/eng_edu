@@ -5,11 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import type { ScenarioBrief } from "@/lib/conversation/scenario";
 
 /** The screen before the role-play: who you are, what you have to achieve, start or skip. */
-export function ScenarioBriefing({ lessonId, brief, onStart, onSkipped }: {
+export function ScenarioBriefing({ lessonId, brief, onStart, onSkipped, onBack }: {
   lessonId: string;
   brief: ScenarioBrief;
   onStart: () => void;
   onSkipped: () => void;
+  /** Leaves the scene for later (opened from the results screen). */
+  onBack?: () => void;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [skipping, setSkipping] = useState(false);
@@ -56,6 +58,12 @@ export function ScenarioBriefing({ lessonId, brief, onStart, onSkipped }: {
       </p>
       {failed && <p role="alert" className="text-danger">Couldn&apos;t skip right now - try again.</p>}
       <div className="flex flex-wrap justify-end gap-3">
+        {onBack && (
+          <button type="button" onClick={onBack} disabled={skipping}
+            className="min-h-11 rounded-xl border border-border bg-surface px-5 py-3 font-display font-bold text-foreground enabled:hover:bg-surface-2 disabled:opacity-40">
+            Back to results
+          </button>
+        )}
         <button type="button" onClick={() => void skip()} disabled={skipping}
           className="min-h-11 rounded-xl px-4 py-3 font-display font-bold text-muted-foreground enabled:hover:text-foreground disabled:opacity-40">
           Skip role-play

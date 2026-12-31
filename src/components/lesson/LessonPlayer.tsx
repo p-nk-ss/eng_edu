@@ -3,7 +3,7 @@
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { ConversationMode } from "@/lib/conversation/rules";
+import { isOpen, type ConversationMode } from "@/lib/conversation/rules";
 import type { ConversationState } from "@/lib/conversation/session";
 import type { GradeResult } from "@/lib/grading/types";
 import type { PlayerItem, PlayerLesson } from "@/lib/lesson/loadLesson";
@@ -76,11 +76,17 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
   const { brief } = lesson.scenario;
   const [scenarioState, setScenarioState] = useState(lesson.scenario.state);
   const [scene, setScene] = useState<"closed" | "briefing" | "playing">(() =>
-    brief && lesson.scenario.state.status === "ACTIVE" && firstOpen(lesson.items) === lesson.items.length ? "playing" : "closed",
+    brief && isOpen("SCENARIO", lesson.scenario.state.status) && firstOpen(lesson.items) === lesson.items.length ? "playing" : "closed",
   );
+  const [fromResults, setFromResults] = useState(false);
   const [sceneDone, setSceneDone] = useState(false);
   const sceneClosed = useRef(false);
-  const sceneOpen = brief !== null && !sceneDone && (scenarioState.status === null || scenarioState.status === "ACTIVE");
+  const sceneOpen = brief !== null && !sceneDone && (scenarioState.status === null || isOpen("SCENARIO", scenarioState.status));
+
+  function openFromResults() {
+    setFromResults(true);
+    setScene("briefing");
+  }
 
   const onSceneDone = useCallback(() => {
     if (sceneClosed.current) return;
@@ -155,7 +161,7 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
   function next() {
     const after = items.findIndex((it, i) => i > index && it.result === null);
     setIndex(after === -1 ? items.length : after);
-    if (after === -1 && sceneOpen) setScene(scenarioState.status === "ACTIVE" ? "playing" : "briefing");
+    if (after === -1 && sceneOpen) setScene(scenarioState.status === null ? "briefing" : "playing");
     setAnswer(null);
     setPhase("answering");
     setError(null);
@@ -203,7 +209,8 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
       <div className="flex flex-col gap-6">
         {header}
         {scene === "briefing" ? (
-          <ScenarioBriefing lessonId={lesson.lessonId} brief={brief} onStart={() => setScene("playing")} onSkipped={onSceneDone} />
+          <ScenarioBriefing lessonId={lesson.lessonId} brief={brief} onStart={() => setScene("playing")} onSkipped={onSceneDone}
+            onBack={fromResults ? () => setScene("closed") : undefined} />
         ) : (
           <ConversationPanel mode="SCENARIO" scenario={brief} lessonId={lesson.lessonId} initial={scenarioState} onDone={onSceneDone} />
         )}
@@ -216,7 +223,7 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
       <div className="flex flex-col gap-6">
         {header}
         <LessonResults items={items} warmup={{ ...lesson.warmup, state: warmupState }}
-          scenario={{ brief, state: scenarioState }} onOpenScenario={sceneOpen ? () => setScene("briefing") : undefined} />
+          scenario={{ brief, state: scenarioState }} onOpenScenario={sceneOpen ? openFromResults : undefined} />
       </div>
     );
   }

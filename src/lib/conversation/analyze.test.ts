@@ -149,6 +149,29 @@ describe("finishConversation - error dedup", () => {
   });
 });
 
+describe("finishConversation - repeated mistakes", () => {
+  const record = (over: Partial<FakeState["errorRecords"][number]>) => ({
+    id: "e0", lessonId: "L1", grammarTopicId: "g1", category: "Present Perfect", description: "- a -> b", source: "EXERCISE", status: "REVIEWING",
+    correctStreak: 1, nextReviewAt: NOW, createdAt: NOW, masteredAt: null, ...over,
+  });
+  const finish = async (over: Partial<FakeState["errorRecords"][number]>) => {
+    const fake = setupActiveSession({ errorRecords: [record(over)] });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(happyAnalysis), now: NOW });
+    return { review: res.review, row: fake.state.errorRecords[0] };
+  };
+
+  it("counts it apart from the new ones and keeps an open record's schedule", async () => {
+    const { review, row } = await finish({});
+    expect(review).toMatchObject({ errorsAdded: 1, errorsRepeated: 1 });
+    expect(row).toMatchObject({ status: "REVIEWING", correctStreak: 1, nextReviewAt: NOW, description: "- a -> b\n- I are -> I am" });
+  });
+
+  it("a mastered one comes back to the review list", async () => {
+    const { row } = await finish({ status: "MASTERED", correctStreak: 3, nextReviewAt: new Date("2026-09-01"), masteredAt: NOW });
+    expect(row).toMatchObject({ status: "REVIEWING", correctStreak: 0, masteredAt: null, nextReviewAt: new Date(NOW.getTime() + DAY_MS) });
+  });
+});
+
 describe("finishConversation - grammar topics beyond the lesson focus", () => {
   const grammarTopics = [
     { id: "g1", title: "Present Perfect", name: "RAW_G1", description: null, cefrLevel: "A2" },

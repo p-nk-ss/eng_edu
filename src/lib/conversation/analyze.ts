@@ -4,6 +4,7 @@ import type { CompleteArgs } from "../llm/types";
 import { appendExample } from "../grading/recordAnswer";
 import { creditedByExercises, creditedBySpeech, vocabUpdate, type VocabStatusName } from "../grading/answerZone";
 import { clip } from "../grading/errorEntries";
+import { nextErrorState } from "../review/schedule";
 import type { LessonPlan } from "../lesson/createLesson";
 import {
   conversationAnalysisPrompt,
@@ -233,16 +234,21 @@ export async function finishConversation(lessonId: string, mode: ConversationMod
     }
 
     let errorsAdded = 0;
+    const added = new Set<string>();
+    const repeated = new Set<string>();
     for (const f of majors) {
       const example = clip(`${f.original} -> ${f.corrected}`);
       const existing = await errorDb.errorRecord.findFirst({
         where: { lessonId, grammarTopicId: f.grammarTopicId, category: f.recordCategory },
-        select: { id: true, description: true },
+        select: { id: true, description: true, status: true, correctStreak: true },
       });
       if (existing) {
-        await errorDb.errorRecord.update({ where: { id: existing.id }, data: { description: appendExample(existing.description, example) } });
+        // a mastered mistake made again goes back to the review list; an open one keeps its schedule
+        const relapse = existing.status === "MASTERED" ? { ...nextErrorState(existing, false, now), masteredAt: null } : {};
+        await errorDb.errorRecord.update({ where: { id: existing.id }, data: { description: appendExample(existing.description, example), ...relapse } });
+        if (!added.has(existing.id)) repeated.add(existing.id);
       } else {
-        await errorDb.errorRecord.create({
+        const created = await errorDb.errorRecord.create({
           data: {
             lessonId,
             grammarTopicId: f.grammarTopicId,
@@ -253,6 +259,7 @@ export async function finishConversation(lessonId: string, mode: ConversationMod
             nextReviewAt: new Date(now.getTime() + DAY_MS),
           },
         });
+        added.add(created.id);
         errorsAdded++;
       }
     }
@@ -271,7 +278,7 @@ export async function finishConversation(lessonId: string, mode: ConversationMod
     }
 
     const meta: SessionMeta = { ...(session.meta as SessionMeta | null), ...analysisMeta() };
-    const finalReview: ConversationReviewData = { ...reviewBase, errorsAdded, vocabCredit };
+    const finalReview: ConversationReviewData = { ...reviewBase, errorsAdded, ...(repeated.size ? { errorsRepeated: repeated.size } : {}), vocabCredit };
     await errorDb.conversationSession.update({
       where: { id: session.id },
       data: { status: "ANALYZED", review: finalReview as unknown as Prisma.InputJsonValue, meta: meta as unknown as Prisma.InputJsonValue, endedAt: now },

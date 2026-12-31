@@ -12,6 +12,7 @@ vi.mock("./conversation/ConversationPanel", () => ({
   ConversationPanel: ({ lessonId, mode, scenario, initial, onDone }: { lessonId: string; mode: string; scenario?: { goal: string }; initial: ConversationState; onDone: () => void }) => (
     <section>
       <p>{`Conversation panel ${lessonId} ${initial.status ?? "new"}`}</p>
+      <p>{`Turns ${initial.turns.map((t) => t.id).join(",") || "none"}`}</p>
       <p>{`Mode ${mode}, goal: ${scenario?.goal ?? "none"}`}</p>
       <button type="button" onClick={() => { onDone(); onDone(); }}>Done</button>
     </section>
@@ -468,16 +469,36 @@ describe("LessonPlayer role-play", () => {
   });
 
   it("a scene in progress resumes when every exercise is answered, and waits for them otherwise", () => {
-    const active: ConversationState = { status: "ACTIVE", turns: [], review: null };
+    const active: ConversationState = { status: "ACTIVE", turns: learner(2), review: null };
     const { unmount } = render(<LessonPlayer lesson={withScenario(active, [grade("e1", true), grade("e2", true)])} />);
     expect(scenePanel()).toBeInTheDocument();
+    expect(screen.getByText("Turns l0,l1")).toBeInTheDocument(); // the scene's state, not the warm-up's
     unmount();
     render(<LessonPlayer lesson={withScenario(active)} />);
     expect(scenePanel()).not.toBeInTheDocument();
     expect(screen.getByText("Exercise 2 of 2")).toBeInTheDocument();
   });
 
-  it.each(["ANALYZED", "SKIPPED", "UNAVAILABLE"] as const)("a finished (%s) scene is not offered again", async (status) => {
+  it("a scene whose partner went offline resumes too: nothing said is lost", () => {
+    render(<LessonPlayer lesson={withScenario({ status: "UNAVAILABLE", turns: learner(7), review: null }, [grade("e1", true), grade("e2", true)])} />);
+    expect(scenePanel()).toBeInTheDocument();
+    expect(screen.queryByText("Role-play: skipped")).not.toBeInTheDocument();
+  });
+
+  it("the briefing opened from the results can be left without closing the scene; right after the exercises there is no way back", async () => {
+    const { unmount } = render(<LessonPlayer lesson={withScenario(EMPTY_WARMUP, [grade("e1", true), grade("e2", true)])} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open role-play" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to results" }));
+    expect(screen.getByText("2 of 2 correct")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open role-play" })).toBeInTheDocument();
+    unmount();
+    render(<LessonPlayer lesson={withScenario(EMPTY_WARMUP)} />);
+    await answerLast(EMPTY_WARMUP);
+    fireEvent.click(screen.getByRole("button", { name: "Next: role-play" }));
+    expect(screen.queryByRole("button", { name: "Back to results" })).not.toBeInTheDocument();
+  });
+
+  it.each(["ANALYZED", "SKIPPED"] as const)("a finished (%s) scene is not offered again", async (status) => {
     render(<LessonPlayer lesson={withScenario({ status, turns: [], review: null })} />);
     await answerLast(EMPTY_WARMUP);
     fireEvent.click(screen.getByRole("button", { name: "See results" }));

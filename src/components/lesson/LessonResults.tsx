@@ -41,7 +41,8 @@ const GOAL_TEXT: Record<GoalOutcome, string> = { reached: "goal reached", partly
 
 /** The same line for the role-play, with the verdict on its goal when there is one. */
 export function scenarioLine(scenario: PlayerLesson["scenario"] | undefined): string | null {
-  const text = scenario?.brief ? summary(scenario.state) : null;
+  // a scene whose partner went offline can still go on: it is not "skipped"
+  const text = scenario?.brief && scenario.state.status !== "UNAVAILABLE" ? summary(scenario.state) : null;
   const outcome = scenario?.state.review?.goal?.outcome;
   return text && `Role-play: ${outcome ? `${GOAL_TEXT[outcome]}, ` : ""}${text}`;
 }

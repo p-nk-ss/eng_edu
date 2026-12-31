@@ -13,6 +13,14 @@ export const learnerTurnCount = (turns: { role: string }[]): number => turns.fil
 /** True for the partner reply that answers the TARGET_TURNS-th learner turn. */
 export const shouldWrapUp = (learnerTurnsIncludingThis: number): boolean => learnerTurnsIncludingThis === TARGET_TURNS;
 
+/** Where a role-play stands for the partner's next reply: it decides on the TARGET_TURNS-th learner turn. */
+export const sceneStage = (learnerTurnsIncludingThis: number): "open" | "decide" | "decided" =>
+  learnerTurnsIncludingThis < TARGET_TURNS ? "open" : learnerTurnsIncludingThis === TARGET_TURNS ? "decide" : "decided";
+
+/** A conversation that can go on after a reload. A warm-up whose partner went offline is over (M5a); a scene is not. */
+export const isOpen = (mode: ConversationMode, status: ConversationStatusName | null): boolean =>
+  status === "ACTIVE" || (mode === "SCENARIO" && status === "UNAVAILABLE");
+
 export function canSend(status: ConversationStatusName | null, learnerTurns: number): "ok" | "closed" | "limit" {
   if (status !== "ACTIVE" && status !== "UNAVAILABLE") return "closed";
   return learnerTurns >= MAX_TURNS ? "limit" : "ok";

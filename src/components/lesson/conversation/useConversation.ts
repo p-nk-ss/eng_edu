@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationState, ConversationTurnView } from "@/lib/conversation/session";
 import type { QuickFix } from "@/lib/prompts/quickFix";
-import { CONNECTION_LOST_MARKER as CONNECTION_LOST, learnerTurnCount, type ConversationMode } from "@/lib/conversation/rules";
+import { CONNECTION_LOST_MARKER as CONNECTION_LOST, isOpen, learnerTurnCount, type ConversationMode } from "@/lib/conversation/rules";
 
 /** Drops the marker, or any partial prefix of it, from the end of the streamed text. */
 const stripMarker = (s: string): string => {
@@ -73,7 +73,7 @@ export interface ReplyListener {
 export function useConversation(lessonId: string, mode: ConversationMode, initial: ConversationState, onDone: () => void, replyListener?: ReplyListener) {
   const initialPhase = (): ConversationPhase => {
     if (initial.status === null) return "starting";
-    if (initial.status === "ACTIVE") return "chat";
+    if (isOpen(mode, initial.status)) return "chat";
     if (initial.status === "ANALYZED") return "review";
     return "done";
   };
@@ -110,7 +110,7 @@ export function useConversation(lessonId: string, mode: ConversationMode, initia
         return;
       }
       setTurns(body.turns);
-      setPhase(body.status === "ANALYZED" ? "review" : body.status === "ACTIVE" ? "chat" : "done");
+      setPhase(body.status === "ANALYZED" ? "review" : isOpen(mode, body.status) ? "chat" : "done");
       if (body.status === "ANALYZED") setReviewState(body);
     } catch {
       setError("Couldn't start the conversation.");

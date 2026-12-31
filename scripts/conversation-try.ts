@@ -10,7 +10,7 @@
 import * as readline from "node:readline";
 import { config as loadEnv } from "dotenv";
 import type { CompleteArgs } from "../src/lib/llm/types";
-import { createOneQuestionGuard } from "../src/lib/conversation/oneQuestion";
+import { createOneQuestionGuard, type OneQuestionGuard } from "../src/lib/conversation/oneQuestion";
 
 loadEnv({ path: ".env" });
 loadEnv({ path: ".env.local", override: true });
@@ -75,7 +75,8 @@ async function streamPartnerReply(
     throw new LmUnavailableError(e);
   }
 
-  const guard = createOneQuestionGuard();
+  // like the app: a role-play reply is never cut
+  const guard: OneQuestionGuard = SCENARIO_MODE ? { push: (text) => ({ text, done: false }), flush: () => "" } : createOneQuestionGuard();
   let reply = "";
   let stopped = false;
   const emit = (delta: string): void => {
@@ -158,7 +159,7 @@ async function main() {
         scenario: SCENARIO,
         grammar: { title: SYNTHETIC.grammarTitle },
         vocab: [...SYNTHETIC.vocab],
-        wrapUp: learnerTurns === MAX_SCRIPT_TURNS, // the script's last turn stands for the app's 10th
+        stage: learnerTurns === MAX_SCRIPT_TURNS ? "decide" : "open", // the script's last turn stands for the app's 10th
         history,
       }) : conversationPartnerPrompt({
         level: SYNTHETIC.level,

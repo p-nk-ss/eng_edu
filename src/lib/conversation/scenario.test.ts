@@ -100,16 +100,24 @@ describe("runTurn - scenario", () => {
     expect(state.turns.map((t) => t.text)).toEqual([scenario.opening, "I goed to change my booking", "I see. Why do you need Friday?"]);
   });
 
-  it("asks for the decision exactly on the 10th learner turn", async () => {
+  it.each([["Two days? All right, I agree. Good luck! Is that all?"], ["Friday? Hmm, that room is full."]])("keeps everything the partner says after a question: %s", async (line) => {
     const { db, state } = make();
     await startConversation("L1", "SCENARIO", db);
-    const last: boolean[] = [];
+    expect(await read(await runTurn("L1", "SCENARIO", "hello", { db, stream: reply(line) }))).toBe(`{"fix":null}\n${line}`);
+    expect(state.turns.at(-1)?.text).toBe(line);
+  });
+
+  it("asks for the decision on the 10th learner turn and for no new objections after it", async () => {
+    const { db, state } = make();
+    await startConversation("L1", "SCENARIO", db);
+    const seen: string[] = [];
     for (let i = 1; i <= 11; i++) {
       const stream = reply("Hm.");
       await read(await runTurn("L1", "SCENARIO", `line ${i}`, { db, stream }));
-      last.push(stream.mock.calls[0][0].system!.includes("This is your last line"));
+      const system = stream.mock.calls[0][0].system!;
+      seen.push(["Do not give in at once", "decide now", "You have already decided"].filter((s) => system.includes(s)).join("+"));
     }
-    expect(last).toEqual([...Array(9).fill(false), true, false]);
+    expect(seen).toEqual([...Array(9).fill("Do not give in at once"), "decide now", "You have already decided"]);
     expect(state.turns).toHaveLength(23);
   });
 

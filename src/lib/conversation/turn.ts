@@ -7,7 +7,7 @@ import { conversationPartnerPrompt } from "../prompts/conversationPartner";
 import type { QuickFix } from "../prompts/quickFix";
 import { scenarioPartnerPrompt } from "../prompts/scenarioPartner";
 import { loadDueTarget } from "./dueTarget";
-import { createOneQuestionGuard } from "./oneQuestion";
+import { createOneQuestionGuard, type OneQuestionGuard } from "./oneQuestion";
 import { checkTurn } from "./quickFix";
 import {
   canSend,
@@ -15,6 +15,7 @@ import {
   lastTwoPartnerTurnsAsked,
   learnerTurnCount,
   MAX_TURN_CHARS,
+  sceneStage,
   shouldWrapUp,
   type ConversationMode,
   type ConversationStatusName,
@@ -44,6 +45,9 @@ export interface TurnDeps {
   now?: Date;
 }
 
+/** A role-play reply is never cut: "Friday? Hmm, that room is full." carries its point after the question. */
+const NO_GUARD: OneQuestionGuard = { push: (text) => ({ text, done: false }), flush: () => "" };
+
 /** Single-flight guard: lessons with a turn in progress (from validation until the stream finishes). */
 const inFlight = new Set<string>();
 
@@ -55,7 +59,7 @@ export function __resetInFlight(): void {
 /**
  * One learner turn of a conversation. Persists the learner turn, runs the quick-fix check
  * (warm-up only, stored on the learner turn), then streams `JSON.stringify({ fix }) + "\n"` followed by the partner
- * reply (UTF-8 text deltas passed through the one-question guard) and persists the guarded reply when
+ * reply (UTF-8 text deltas passed through the one-question guard in a warm-up) and persists the guarded reply when
  * the stream ends (stored text == streamed text, minus header and any connection-lost marker).
  * Throws TurnRejectedError (invalid/busy/closed/limit), LessonNotFoundError, or PartnerUnavailableError
  * when the provider fails before its first delta (the learner turn is then removed).
@@ -83,17 +87,17 @@ export async function runTurn(lessonId: string, mode: ConversationMode, text: st
 
     // Prompt context first: a DB error here must not leave an orphaned learner row.
     const history = [...turns.map((t) => ({ role: t.role, text: t.text })), { role: "learner" as const, text: learnerText }];
-    const wrapUp = shouldWrapUp(learnerTurnCount(history));
+    const learnerTurns = learnerTurnCount(history);
     const lessonCtx = await lessonContext(lesson.plan, db);
     let args: CompleteArgs;
     if (mode === "SCENARIO") {
       const scenario = scenarioOf(lesson.plan);
       if (!scenario) throw new LessonNotFoundError(lessonId, "no role-play in the lesson plan");
       const { level, grammar, vocab } = lessonCtx;
-      args = scenarioPartnerPrompt({ level, grammar, vocab, scenario, wrapUp, history });
+      args = scenarioPartnerPrompt({ level, grammar, vocab, scenario, stage: sceneStage(learnerTurns), history });
     } else {
       const warmup = await warmupContext(lesson.theme, lesson.plan, db, deps.now ?? new Date());
-      args = conversationPartnerPrompt({ ...lessonCtx, ...warmup, noQuestion: lastTwoPartnerTurnsAsked(history), wrapUp, history });
+      args = conversationPartnerPrompt({ ...lessonCtx, ...warmup, noQuestion: lastTwoPartnerTurnsAsked(history), wrapUp: shouldWrapUp(learnerTurns), history });
     }
 
     const nextIndex = (turns.length ? turns[turns.length - 1].turnIndex : -1) + 1;
@@ -138,7 +142,7 @@ export async function runTurn(lessonId: string, mode: ConversationMode, text: st
     }
 
     const encoder = new TextEncoder();
-    const guard = createOneQuestionGuard();
+    const guard = mode === "SCENARIO" ? NO_GUARD : createOneQuestionGuard();
     let header: string | null = JSON.stringify({ fix }) + "\n";
     let pending: string | null = first.value;
     let reply = "";

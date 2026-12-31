@@ -234,6 +234,15 @@ describe("ConversationReview", () => {
     }
   });
 
+  it.each([
+    [0, 1, "1 mistake was already on your review list"],
+    [2, 3, "2 mistakes added to your review list, 3 were already there"],
+  ])("%i added, %i repeated: %s", (errorsAdded, errorsRepeated, line) => {
+    const state = analyzed();
+    render(<ConversationReview state={{ ...state, review: { ...state.review!, errorsAdded, errorsRepeated } }} onContinue={() => {}} />);
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
   it("uses the singular for one added mistake and says so when there is nothing to fix", () => {
     const one = analyzed();
     one.review = { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 1 };

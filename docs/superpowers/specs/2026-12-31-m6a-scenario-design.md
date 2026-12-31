@@ -33,7 +33,8 @@ simply agree.
    in the scene: at most one correct credit per word per lesson, across both conversations and exercises.
 9. **Results screen:** `Role-play: goal reached, 8 turns, 3 corrections` or `Role-play: skipped`.
 10. **Reload / old lessons** *(call)*: a scene in progress resumes. A finished lesson whose scene was
-    never started opens on the results, with a "Start role-play" card, rather than jumping into a scene.
+    never started opens on the results, with an "Open role-play" card, rather than jumping into a scene.
+    A scene left unfinished overnight is reachable by its lesson link only (until the history page, M6c).
 11. **Failures** as in the warm-up: partner offline keeps the text and offers retry or skip; failed
     analysis offers retry or continue. A missing or malformed verdict never costs the review: it says
     that the goal could not be judged. Nothing blocks the lesson.
@@ -54,8 +55,14 @@ simply agree.
 - The turn stream format is unchanged (`{"fix":null}` header in a scene).
 - `SCENARIO_PARTNER_PROMPT_VERSION` is separate; the warm-up prompt texts, and so their versions, do
   not change. The scene's analysis prompt is pinned by its own hash under `ANALYSIS_PROMPT_VERSION`.
-- The one-question guard stays. The warm-up's "no question after two questions" rule and the due
-  mistake target do not apply: an interviewer has to ask.
+- The one-question guard is off in a scene: it drops everything after the first question, and
+  "Two days? All right, I agree." would lose the decision, also for the analysis. Only the prompt asks
+  for at most one question. The warm-up's "no question after two questions" rule and the due mistake
+  target do not apply: an interviewer has to ask.
+- A scene whose partner went offline (`UNAVAILABLE`) resumes after a reload, unlike a warm-up.
+- A major mistake that is already on this lesson's list is counted as repeated (`review.errorsRepeated`),
+  and a mastered one goes back to review. Both conversations.
+- From the 11th turn the partner keeps its decision and says goodbye.
 - `ConversationSession.review.goal?: { outcome, note, quote } | null`.
 
 ## Not in M6a

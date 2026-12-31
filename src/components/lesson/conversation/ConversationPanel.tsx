@@ -6,7 +6,7 @@ import { partnerState } from "@/lib/conversation/partnerState";
 import type { ScenarioBrief } from "@/lib/conversation/scenario";
 import type { ConversationState } from "@/lib/conversation/session";
 import type { QuickFix } from "@/lib/prompts/quickFix";
-import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS, type ConversationMode } from "@/lib/conversation/rules";
+import { isOpen, MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS, type ConversationMode } from "@/lib/conversation/rules";
 import { ConversationReview } from "./ConversationReview";
 import { useConversation } from "./useConversation";
 import { sttUnavailable, useVoice, type VoiceDeps } from "./useVoice";
@@ -80,7 +80,7 @@ export function ConversationPanel({ lessonId, mode, scenario, initial, onDone, v
 }) {
   // voice only for a conversation that can still be used (not analysed / skipped / unavailable on
   // mount); it stays on for the review that follows in the same mount
-  const v = useVoice(voice, initial.status === null || initial.status === "ACTIVE");
+  const v = useVoice(voice, initial.status === null || isOpen(mode, initial.status));
   const c = useConversation(lessonId, mode, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply, onQuickFix: v.speakQuickFix });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);

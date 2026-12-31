@@ -460,6 +460,27 @@ describe("ConversationPanel role-play", () => {
     expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", mode: "SCENARIO", text: "I need Friday." });
   });
 
+  it("starts and analyses the scene, not the warm-up", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json(active(2))).mockResolvedValueOnce(json(analyzedState()));
+    vi.stubGlobal("fetch", fetchMock);
+    show({ status: null, turns: [], review: null });
+    await screen.findByText(OPENING);
+    fireEvent.click(screen.getByRole("button", { name: /finish & review/i }));
+    await screen.findByRole("heading", { name: "Role-play review" });
+    expect(fetchMock.mock.calls.map(body)).toEqual([{ lessonId: "L1", mode: "SCENARIO" }, { lessonId: "L1", mode: "SCENARIO", action: "review" }]);
+  });
+
+  it("an offline scene opens as a chat that can go on or be reviewed; an offline warm-up stays done", () => {
+    const offline: ConversationState = { ...active(3), status: "UNAVAILABLE" };
+    const { unmount } = show(offline);
+    expect(textarea()).toBeEnabled();
+    expect(screen.getByRole("button", { name: /finish & review/i })).toBeEnabled();
+    unmount();
+    const onDone = vi.fn();
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={offline} onDone={onDone} />);
+    expect(onDone).toHaveBeenCalled();
+  });
+
   it("Skip role-play finishes the scene", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json({ status: "SKIPPED", turns: [], review: null }));
     vi.stubGlobal("fetch", fetchMock);

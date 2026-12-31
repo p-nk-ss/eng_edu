@@ -69,6 +69,7 @@ describe("scenarioLine", () => {
     expect(scenarioLine({ brief, state: state(null) })).toBe(`Role-play: ${tail}`);
     expect(scenarioLine({ brief, state: { status: "SKIPPED", turns: [], review: null } })).toBe("Role-play: skipped");
     expect(scenarioLine({ brief, state: { status: null, turns: [], review: null } })).toBeNull();
+    expect(scenarioLine({ brief, state: { status: "UNAVAILABLE", turns: [], review: null } })).toBeNull(); // can go on
     expect(scenarioLine({ brief: null, state: state(verdict("reached")) })).toBeNull();
     expect(scenarioLine(undefined)).toBeNull();
   });

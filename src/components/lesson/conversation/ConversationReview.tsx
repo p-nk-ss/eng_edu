@@ -83,8 +83,11 @@ function highlight(text: string, findings: ConversationFinding[]): ReactNode[] {
   return out;
 }
 
-function addedLine(errorsAdded: number): string {
-  if (errorsAdded > 0) return `${errorsAdded} ${errorsAdded === 1 ? "mistake" : "mistakes"} added to your review list`;
+function addedLine(added: number, repeated: number): string {
+  const count = (n: number) => `${n} ${n === 1 ? "mistake" : "mistakes"}`;
+  const were = repeated === 1 ? "was" : "were";
+  if (added > 0) return `${count(added)} added to your review list${repeated > 0 ? `, ${repeated} ${were} already there` : ""}`;
+  if (repeated > 0) return `${count(repeated)} ${were} already on your review list`;
   return "No mistakes added to your review list";
 }
 
@@ -230,7 +233,7 @@ export function ConversationReview({ state, scenario, onContinue, speak, mic }: 
         )}
       </div>
 
-      {review && fixes.length > 0 && <p className="font-semibold">{addedLine(review.errorsAdded)}</p>}
+      {review && fixes.length > 0 && <p className="font-semibold">{addedLine(review.errorsAdded, review.errorsRepeated ?? 0)}</p>}
 
       <details className="group rounded-xl border border-border p-3">
         <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
