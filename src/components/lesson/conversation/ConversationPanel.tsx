@@ -160,6 +160,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   }
 
   const atLimit = c.learnerTurns >= MAX_TURNS;
+  const state = partnerState({ listening: v.listening, streaming: c.streaming, pending: c.pending, speaking: v.speaking });
   const canFinish = c.learnerTurns >= MIN_TURNS_FOR_REVIEW && !c.streaming && c.phase === "chat";
   const locked = c.phase !== "chat";
 
@@ -182,8 +183,8 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
       <div className="-mt-2 flex flex-wrap items-center justify-between gap-2">
         <ServiceIndicators health={v.health} mode={v.mode} sttState={v.sttState} />
         <div className="flex items-center gap-2">
-          {c.phase === "chat" && !c.offline && !atLimit && (
-            <PartnerStateBadge state={partnerState({ listening: v.listening, streaming: c.streaming, pending: c.pending, speaking: v.speaking })} />
+          {c.phase === "chat" && !(state === "yourTurn" && (c.offline || atLimit)) && (
+            <PartnerStateBadge state={state} />
           )}
           <SoundToggle muted={v.muted} onToggle={v.toggleMuted} />
         </div>

@@ -50,11 +50,15 @@ describe("usedTargetWords", () => {
     "What does deadline mean?", "I don't know the word deadline.", "What is a deadline?", "what's the meaning of deadline",
     "Sorry, what is a deadline?", "Can you explain deadline?", "Deadline? What is it?", "What does it mean? Deadline?",
     "I don't understand deadline", "sorry what is a deadline I don't know it", "I don\u2019t know what a deadline is", "what's deadline",
+    "What do you mean by deadline?", "Deadline what does it mean?", "What does the deadline mean?", "What does this deadline mean?",
+    "What does it mean deadline?", "What is it deadline?", "what does mean deadline", "What means deadline?",
+    "Can you tell me what deadline means?", "Can you tell me what a deadline is?", "Could you explain what a deadline is?",
+    "I'm not sure what deadline means", "I forgot what deadline means", "How do you say deadline?", "Sorry, deadline?", "A deadline?",
   ])(
     "asking about a word is not using it: %s",
     (text) => expect(usedTargetWords([{ id: "v", headword: "deadline", pos: "noun", cefrLevel: "B1" }], [text])).toEqual([]),
   );
-  it.each(["What is the deadline for this?", "what do you mean I think the deadline is on Friday", "What is your deadline?", "I don't know the deadline yet", "What do deadlines do to people?"])(
+  it.each(["What is the deadline for this?", "what do you mean I think the deadline is on Friday", "What is your deadline?", "I don't know the deadline yet", "I forgot what the deadline is", "And the deadline?", "What do deadlines do to people?"])(
     "a real use inside a question counts: %s",
     (text) => expect(usedTargetWords([{ id: "v", headword: "deadline", pos: "noun", cefrLevel: "B1" }], [text])).toHaveLength(1),
   );

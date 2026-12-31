@@ -382,6 +382,23 @@ describe("createTtsPlayer - speaking state", () => {
     expect(speaking).toEqual([true, false]);
   });
 
+  it("counts as speaking while the first clip is still being fetched, but not when there is no voice", async () => {
+    const h = harness({ outcome: () => "hang" });
+    const seen: boolean[] = [];
+    h.player.onSpeakingChange((s) => seen.push(s));
+    h.player.enqueue("One.");
+    expect(seen).toEqual([true]);
+    h.player.stop();
+    expect(seen).toEqual([true, false]);
+
+    const off = harness({ synth: false, initialMode: "off" });
+    const none: boolean[] = [];
+    off.player.onSpeakingChange((s) => none.push(s));
+    off.player.enqueue("One.");
+    await flush();
+    expect(none).toEqual([]);
+  });
+
   it("reports speaking false on stop, and unsubscribes", async () => {
     const h = harness();
     const speaking: boolean[] = [];

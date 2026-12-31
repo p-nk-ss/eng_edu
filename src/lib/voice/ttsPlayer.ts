@@ -301,6 +301,7 @@ export function createTtsPlayer(deps: TtsPlayerDeps = {}): TtsPlayer {
     queue.push({ text });
     if (!running) {
       running = true;
+      setSpeaking(true); // already while the first clip is fetched, so nobody is told to talk just before it plays
       void pump(generation);
     } else if (queue.length === 2 && current) {
       // the first sentence is already playing: prefetch this one now

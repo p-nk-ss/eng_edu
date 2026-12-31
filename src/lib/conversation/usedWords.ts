@@ -63,13 +63,28 @@ export interface WordRange {
 }
 
 /** Words just before a target word that make the sentence about the word: "what is a X", "explain X". */
-const ASKED_BEFORE =
-  /(?:^| )(?:what(?:'s| is| are)|explain(?: (?:to )?me)?|(?:don't|do not|didn't|can't|not) (?:know|understand|remember)(?: what)?|meaning of|(?:the|this|that) word)(?: an?)?$/;
+const ASKED_BEFORE = new RegExp(
+  `(?:^| )(?:${[
+    "what(?:'s| is| are)",
+    "what (?:means?|does mean|(?:does|is) it(?: mean)?)",
+    "mean by",
+    "how (?:do|can|should) (?:you|i|we) (?:say|spell|pronounce|translate)",
+    "explain(?: (?:to )?me)?",
+    "(?:don't|do not|didn't|can't|not) (?:know|understand|remember)(?: what)?",
+    "meaning of",
+    "(?:the|this|that) word",
+  ].join("|")})(?: an?)?$`,
+);
+/** Nothing but the word itself: "Sorry, a X?" */
+const ONLY_FILLER = /^(?:(?:sorry|wait|hmm|um|uh|oh|an?)(?: |$))*$/;
 
 /** "What does X mean?", "I don't know the word X", a bare "X?": talking about a word, not using it. */
 function asksAbout(before: string, after: string, isQuestion: boolean): boolean {
-  if (!before && !after) return isQuestion;
-  return ASKED_BEFORE.test(before) || (/(?:^| )what (?:does|do|did)(?: an?)?$/.test(before) && /^mean\b/.test(after));
+  if (isQuestion && !after && ONLY_FILLER.test(before)) return true;
+  if (ASKED_BEFORE.test(before) || /^what (?:does|is) it\b/.test(after)) return true;
+  if (/(?:^| )what(?: (?:does|do|did))?(?: (?:an?|the|this|that))?$/.test(before) && /^means?\b/.test(after)) return true;
+  // "what a X is" asks about the word; "what the X is" asks about a real one
+  return /(?:^| )what(?: an?)?$/.test(before) && after === "is";
 }
 
 function headwordTests(headword: string, pos?: string | null): ((w: string) => boolean)[][] {

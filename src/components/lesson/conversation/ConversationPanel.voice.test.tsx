@@ -514,6 +514,18 @@ describe("ConversationPanel partner state", () => {
     expect(badge()).toHaveTextContent("Listening");
   });
 
+  it("still shows Thinking and Speaking for the reply to the last allowed message", async () => {
+    const s = manualStream();
+    setup(s.res, active(MAX_TURNS - 1));
+    type("Bye");
+    enter();
+    await waitFor(() => expect(badge()).toHaveTextContent("Thinking"));
+    s.push('{"fix":null}\nBye for now. ');
+    await waitFor(() => expect(badge()).toHaveTextContent("Speaking"));
+    s.close();
+    await waitFor(() => expect(badge()).toBeNull());
+  });
+
   it("is hidden while the partner is offline and at the turn limit", async () => {
     setup(json({ error: "partner_unavailable" }, 503));
     type("Hello");
