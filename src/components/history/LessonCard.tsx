@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Drama } from "lucide-react";
+import { CircleAlert, Drama } from "lucide-react";
 import type { HistoryLesson, LessonState } from "@/lib/history/queries";
 
 const LINK: Record<LessonState, string> = {
@@ -31,7 +31,7 @@ function Points({ title, items }: { title: string; items: string[] }) {
 export function LessonCard({ lesson }: { lesson: HistoryLesson }) {
   const title = lesson.theme ?? "Lesson";
   const open = openText(lesson);
-  const link = LINK[lesson.state];
+  const link = lesson.rolePlay === "left in the middle" ? "Continue role-play" : LINK[lesson.state];
   return (
     <article className="flex flex-col gap-3 rounded-card border border-border bg-surface p-4">
       <div className="flex flex-col">
@@ -47,7 +47,12 @@ export function LessonCard({ lesson }: { lesson: HistoryLesson }) {
             <span>{`Role-play: ${lesson.rolePlay}`}</span>
           </span>
         )}
-        {open && <span className="font-semibold text-warning">{open}</span>}
+        {open && (
+          <span className="flex items-center gap-1 font-semibold">
+            <CircleAlert size={16} className="shrink-0 text-warning" aria-hidden />
+            <span>{open}</span>
+          </span>
+        )}
       </div>
       <Points title="What went well" items={lesson.summary?.wentWell ?? []} />
       <Points title="Keep working on" items={lesson.summary?.keepWorking ?? []} />

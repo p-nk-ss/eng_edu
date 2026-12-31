@@ -47,6 +47,12 @@ describe("wordOutcomes", () => {
     expect(first([essay("I was late.")], [])).toBe("unused");
   });
 
+  it("a written text counts only the word's own part of speech", () => {
+    const even = [{ id: "v3", headword: "even", pos: "adverb" }];
+    expect(wordOutcomes(even, [essay("Good evening to you.")], [])[0].outcome).toBe("unused");
+    expect(wordOutcomes(even, [essay("I was even late.")], [])[0].outcome).toBe("used");
+  });
+
   it("survives missing results and reviews", () => {
     expect(wordOutcomes(vocab, [{ content: E.TRANSLATION, result: null }], [null, {}]).map((w) => w.outcome)).toEqual(["unused", "unused"]);
   });

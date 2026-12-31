@@ -19,7 +19,8 @@ lesson never finished, a summary that failed.
    what went well and what to keep working on.
 3. What is still open is said in words, and the link names it:
    exercises left -> "Continue lesson"; not finished -> "Finish lesson"; finished without a summary ->
-   "Write the summary"; otherwise "Open lesson". A role-play not played or left in the middle adds a line.
+   "Write the summary"; otherwise "Open lesson". A role-play left in the middle -> "Continue role-play" (the
+   lesson page opens on it).
 4. The page only reads. Every action happens on the lesson page, which already handles all these states.
 5. No lessons: a short text. A page number out of range or not a number falls back to the first page.
 

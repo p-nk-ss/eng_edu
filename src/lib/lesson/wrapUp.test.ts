@@ -98,6 +98,22 @@ describe("finishLesson", () => {
     expect(factsOf(s.write).exercises[0].mistake).toBe("I finished report on time. -> I finished the report on time.");
   });
 
+  it.each([
+    ["don't -> dosn't", "dosn't -> doesn't"], // the right word, a wrong fix
+    ["tea -> teas", "tea -> teas instead of don't -> doesn't"], // the wrong word picked
+  ])("error correction: %s is told as %s", async (given, mistake) => {
+    const parts = [{ correct: false, given, expected: "don't -> doesn't" }];
+    const s = setup({ exercises: [{ id: "e1", content: E.ERROR_CORRECTION, result: result({ parts }), answeredAt: new Date() }] });
+    await finishLesson("L1", s);
+    expect(factsOf(s.write).exercises[0].mistake).toBe(mistake);
+  });
+
+  it("reads the part of speech of the words", async () => {
+    const s = setup();
+    await finishLesson("L1", s);
+    expect(vi.mocked(s.db.vocabItem.findMany).mock.calls[0][0]).toMatchObject({ select: { pos: true } });
+  });
+
   it("of many mistakes keeps the worst", async () => {
     const f = (severity: string, i: number) => ({ original: `w${i}`, corrected: `r${i}`, severity, category: "general" });
     const corrections = [...Array.from({ length: 8 }, (_, i) => f("minor", i)), f("major", 9)];

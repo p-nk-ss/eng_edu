@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LessonCard } from "@/components/history/LessonCard";
+import { RefreshOnShow } from "@/components/history/RefreshOnShow";
 import { SideNav } from "@/components/nav";
 import { listHistory } from "@/lib/history/queries";
 
@@ -19,6 +20,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   return (
     <div className="md:flex">
       <SideNav />
+      <RefreshOnShow />
       <main className="mx-auto w-full max-w-3xl p-4 pb-24 md:p-6">
         <h1 className="font-display text-2xl font-bold">History</h1>
         {lessons.length === 0 ? (

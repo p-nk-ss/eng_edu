@@ -10,9 +10,21 @@ export const clip = (s: string): string => {
 };
 const pretty = (category: string): string => category.replace(/_/g, " ");
 
+/** Error correction stores "token -> fix" on both sides: name the tokens only when the wrong one was picked. */
+function correctionExample(given: string, expected: string): string {
+  const [picked, fix] = split(given);
+  const [wrong, right] = split(expected);
+  return picked === wrong ? `${fix} -> ${right}` : `${given} instead of ${expected}`;
+}
+const split = (s: string): [string, string] => {
+  const i = s.indexOf(" -> ");
+  return i === -1 ? [s, ""] : [s.slice(0, i), s.slice(i + 4)];
+};
+
 /** The first wrong part as "given -> expected", clipped like the other examples; "" when the answer was fully correct. */
-export function answerExample(judged: { parts: GradePart[] }): string {
+export function answerExample(judged: { parts: GradePart[] }, type: ExerciseContent["type"]): string {
   const firstWrong = judged.parts.find((p) => !p.correct);
+  if (firstWrong && type === "error_correct") return clip(correctionExample(firstWrong.given, firstWrong.expected));
   return firstWrong ? clip(`${firstWrong.given} -> ${firstWrong.expected}`) : "";
 }
 
@@ -27,7 +39,7 @@ export function errorEntries(
   vocab: { id: string; headword: string }[],
 ): ErrorEntry[] {
   if (judged.isCorrect) return [];
-  const example = answerExample(judged);
+  const example = answerExample(judged, c.type);
   const focus = (ex: string, source: ErrorEntry["source"] = "EXERCISE"): ErrorEntry => ({
     grammarTopicId: grammar!.id,
     category: grammar!.title,

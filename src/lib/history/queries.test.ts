@@ -69,6 +69,7 @@ describe("listHistory", () => {
     expect(await listHistory(2, NOW, f.db)).toMatchObject({ page: 2, pages: 2 });
     expect(f.findMany.mock.calls[0][0]).toMatchObject({
       where: { status: { in: ["IN_PROGRESS", "COMPLETED"] } }, orderBy: [{ date: "desc" }, { id: "desc" }], skip: PAGE_SIZE, take: PAGE_SIZE,
+      select: { conversations: { where: { mode: "SCENARIO" } } }, // the warm-up is not the role-play
     });
   });
 

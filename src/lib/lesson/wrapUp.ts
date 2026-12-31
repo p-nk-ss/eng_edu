@@ -112,7 +112,7 @@ function mistakeFacts(content: ExerciseContent, result: GradeResult | null): Par
   }
   if (result.isCorrect) return {};
   const corrected = content.type === "translation" ? result.feedback?.corrected : undefined;
-  const mistake = corrected ? clip(`${result.parts[0]?.given ?? ""} -> ${corrected}`) : answerExample(result);
+  const mistake = corrected ? clip(`${result.parts[0]?.given ?? ""} -> ${corrected}`) : answerExample(result, content.type);
   return mistake ? { mistake } : {};
 }
 
@@ -156,7 +156,7 @@ async function lessonFacts(db: WrapUpDb, lesson: LessonRow): Promise<LessonFacts
   const topicId = plan?.meta?.grammarTopicId ?? null;
   const topic = topicId ? await db.grammarTopic.findUnique({ where: { id: topicId }, select: { title: true, name: true } }) : null;
   const vocabIds = plan?.meta?.vocabIds ?? [];
-  const vocabRows = vocabIds.length ? await db.vocabItem.findMany({ where: { id: { in: vocabIds } }, select: { id: true, headword: true } }) : [];
+  const vocabRows = vocabIds.length ? await db.vocabItem.findMany({ where: { id: { in: vocabIds } }, select: { id: true, headword: true, pos: true } }) : [];
   const vocab = vocabIds.flatMap((id) => vocabRows.find((v) => v.id === id) ?? []);
 
   return {

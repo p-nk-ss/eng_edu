@@ -80,6 +80,7 @@ describe("startLesson", () => {
     expect(genInputs.summaries).toEqual(["Went well: Second.", "Went well: First."]);
     expect(genInputs.notes).toEqual(["Ask more questions."]);
     // of the last lesson that was started, finished or not: older notes were already used
+    expect(f.findFirst.mock.calls[1][0].orderBy).toEqual([{ date: "desc" }, { id: "desc" }]);
     expect(f.findFirst.mock.calls[1][0].where).toEqual({ status: { in: ["IN_PROGRESS", "COMPLETED"] } });
     expect(vi.mocked(generateLesson).mock.calls[0][1]).toBe(generation);
 

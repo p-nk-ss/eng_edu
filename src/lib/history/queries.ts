@@ -33,7 +33,7 @@ export interface HistoryLesson {
 function rolePlayText(session: { status: string; review: unknown } | undefined): string {
   if (!session) return "not played";
   if (session.status === "SKIPPED") return "skipped";
-  if (session.status !== "ANALYZED") return "left in the middle";
+  if (session.status !== "ANALYZED") return "left in the middle"; // LessonCard: the lesson page opens on it
   const outcome = (session.review as ConversationReviewData | null)?.goal?.outcome;
   return outcome ? GOAL_TEXT[outcome] : "played";
 }

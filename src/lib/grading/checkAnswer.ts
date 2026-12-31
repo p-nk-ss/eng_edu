@@ -114,7 +114,7 @@ async function runCheck(exerciseId: string, raw: unknown, deps: CheckDeps): Prom
   const outcome = await recordAnswer(db, {
     exerciseId, lessonId: ex.lessonId, answer: ans.answer, result, vocab: result.vocabCredit,
     errors: ex.errorRecordId ? [] : errorEntries(content, judged, grammar, vocab),
-    review: ex.errorRecordId ? { errorId: ex.errorRecordId, correct: judged.isCorrect, example: answerExample(judged) } : undefined,
+    review: ex.errorRecordId ? { errorId: ex.errorRecordId, correct: judged.isCorrect, example: answerExample(judged, content.type) } : undefined,
     now,
   });
   if (!outcome.recorded) {

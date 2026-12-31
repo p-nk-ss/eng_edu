@@ -34,6 +34,12 @@ export function summaryText(s: LessonSummary): string {
   return [...part("Went well", s.wentWell), ...part("Keep working on", s.keepWorking)].join(" ");
 }
 
+export interface LessonWord {
+  id: string;
+  headword: string;
+  pos?: string | null;
+}
+
 export interface GradedExercise {
   content: ExerciseContent;
   result: Pick<GradeResult, "isCorrect" | "parts"> | null;
@@ -43,16 +49,16 @@ export interface GradedExercise {
  * How each target word of the lesson went; `reviews` = ConversationSession.review. Reads the answers,
  * not the stored `vocabCredit`: that keeps one credit per word and lesson and hides a later mistake.
  */
-export function wordOutcomes(vocab: { id: string; headword: string }[], exercises: GradedExercise[], reviews: unknown[]): WordOutcome[] {
+export function wordOutcomes(vocab: LessonWord[], exercises: GradedExercise[], reviews: unknown[]): WordOutcome[] {
   const graded = exercises.flatMap(({ content, result }) => (result ? vocabOutcomes(content, result, vocab) : []));
   const written = exercises.flatMap(({ content, result }) => (content.type === "open_writing" && result ? result.parts.map((p) => p.given) : []));
   const spoken = creditedBySpeech(reviews.map((review) => ({ review })));
   const used = new Set(reviews.flatMap((r) => (r as { usedWords?: { id: string }[] } | null)?.usedWords ?? []).map((w) => w.id));
-  const outcome = ({ id, headword }: { id: string; headword: string }): WordOutcome["outcome"] => {
+  const outcome = ({ id, headword, pos }: LessonWord): WordOutcome["outcome"] => {
     const mine = graded.filter((v) => v.id === id);
     if (mine.some((v) => !v.correct)) return "again";
     if (mine.length > 0 || spoken.has(id)) return "good";
-    return used.has(id) || written.some((text) => usesHeadword(headword, text)) ? "used" : "unused";
+    return used.has(id) || written.some((text) => usesHeadword(headword, text, pos)) ? "used" : "unused";
   };
   return vocab.map((v) => ({ headword: v.headword, outcome: outcome(v) }));
 }

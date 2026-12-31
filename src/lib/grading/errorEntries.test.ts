@@ -86,15 +86,15 @@ describe("errorEntries", () => {
 
 describe("answerExample", () => {
   it("returns the first wrong part as given -> expected", () => {
-    expect(answerExample(wrong("finishing", "had finished"))).toBe("finishing -> had finished");
+    expect(answerExample(wrong("finishing", "had finished"), "mcq")).toBe("finishing -> had finished");
   });
 
   it("returns an empty string when all parts are correct", () => {
-    expect(answerExample({ parts: [{ correct: true, given: "a", expected: "a" }] })).toBe("");
+    expect(answerExample({ parts: [{ correct: true, given: "a", expected: "a" }] }, "mcq")).toBe("");
   });
 
   it("clips long text to EXAMPLE_MAX", () => {
-    const e = answerExample(wrong("x".repeat(300), "y"));
+    const e = answerExample(wrong("x".repeat(300), "y"), "mcq");
     expect(e.length).toBeLessThanOrEqual(EXAMPLE_MAX);
   });
 });

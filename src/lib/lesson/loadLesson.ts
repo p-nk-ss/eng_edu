@@ -94,9 +94,8 @@ export async function loadLessonForPlayer(id: string, db: PlayerLessonDb = prism
   const profile = await db.profile.findFirst({ orderBy: { updatedAt: "desc" }, select: { level: true } });
 
   const vocabIds = plan?.meta?.vocabIds ?? [];
-  const vocabRows = vocabIds.length ? await db.vocabItem.findMany({ where: { id: { in: vocabIds } }, select: { id: true, headword: true } }) : [];
-  const headwordById = new Map(vocabRows.map((v) => [v.id, v.headword]));
-  const words = vocabIds.flatMap((id) => (headwordById.has(id) ? [{ id, headword: headwordById.get(id)! }] : []));
+  const vocabRows = vocabIds.length ? await db.vocabItem.findMany({ where: { id: { in: vocabIds } }, select: { id: true, headword: true, pos: true } }) : [];
+  const words = vocabIds.flatMap((id) => vocabRows.find((v) => v.id === id) ?? []);
   const vocab = words.map((w) => w.headword);
 
   const topicLessonNumber = topicId
