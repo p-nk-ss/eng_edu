@@ -1,4 +1,5 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import { CLAUDE_MODELS } from "@/config/llm-roles";
 import type { CompleteArgs, Provider } from "@/lib/llm/types";
 
 function flattenPrompt(args: CompleteArgs): string {
@@ -22,7 +23,7 @@ export class AgentSDKProvider implements Provider {
     const iterator = this.queryImpl({
       prompt: flattenPrompt(args),
       options: {
-        model: "sonnet",
+        model: CLAUDE_MODELS.agent,
         systemPrompt: args.system,
         // Tool lockdown is enforced by canUseTool (deny) + maxTurns:1.
         // allowedTools is only an auto-approve list, not a restriction.

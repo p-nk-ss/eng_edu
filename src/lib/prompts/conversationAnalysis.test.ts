@@ -91,6 +91,15 @@ describe("conversationAnalysisSchema", () => {
     expect(conversationAnalysisSchema.safeParse({ topIssues: ["a", "b", "c", "d"] }).success).toBe(false);
   });
 
+  it("one malformed strength does not cost the good ones", () => {
+    const good = { turnId: "t2", quote: "I have lived here", note: "Good tense" };
+    expect(conversationAnalysisSchema.parse({ strengths: [{ turnId: "t2" }, good, "x"] }).strengths).toEqual([good]);
+  });
+
+  it("leaves room for a long review on providers that need a limit", () => {
+    expect(conversationAnalysisPrompt({ level: "B1", turns: [], grammarTopics: [] }).maxTokens).toBe(4096);
+  });
+
   it("rejects a corrected longer than 300 characters", () => {
     expect(conversationAnalysisSchema.safeParse({ findings: [{ ...finding, corrected: "x".repeat(L.text + 1) }] }).success).toBe(false);
   });

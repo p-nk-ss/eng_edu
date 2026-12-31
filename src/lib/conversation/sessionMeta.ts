@@ -1,4 +1,4 @@
-import { resolveProviderName } from "@/config/llm-roles";
+import { CLAUDE_MODELS, resolveProviderName } from "@/config/llm-roles";
 import { DEFAULT_LOCAL_MODEL } from "../llm/providers/local";
 import type { Role } from "../llm/types";
 import { ANALYSIS_PROMPT_VERSION } from "../prompts/conversationAnalysis";
@@ -8,7 +8,7 @@ import { QUICK_FIX_PROMPT_VERSION } from "../prompts/quickFix";
 export interface RoleMeta {
   /** The prompt's *_PROMPT_VERSION. */
   prompt: number;
-  /** "local:<model>" for LM Studio, otherwise the provider name. */
+  /** "<provider>:<model>", e.g. "local:qwen/qwen3-14b" or "agent:sonnet". */
   model: string;
 }
 
@@ -23,7 +23,7 @@ type Env = Record<string, string | undefined>;
 
 function modelOf(role: Role, env: Env): string {
   const provider = resolveProviderName(role, env);
-  return provider === "local" ? `local:${env.LOCAL_LLM_MODEL ?? DEFAULT_LOCAL_MODEL}` : provider;
+  return provider === "local" ? `local:${env.LOCAL_LLM_MODEL ?? DEFAULT_LOCAL_MODEL}` : `${provider}:${CLAUDE_MODELS[provider]}`;
 }
 
 /** Recorded when the conversation starts. */

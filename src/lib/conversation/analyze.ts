@@ -35,6 +35,7 @@ import {
   withoutEasierReadings,
   type VocabWord,
   type WordRange,
+  wordSentences,
 } from "./usedWords";
 
 const DAY_MS = 86_400_000;
@@ -61,13 +62,14 @@ export function errorCategoryOf(category: string): string {
   return word ? `vocab: ${word}` : "general";
 }
 
-/** A use this close to a reported mistake (in words) may be part of it: "did" -> "made" a decision. */
+/** A use this close to a reported mistake (in words, same sentence) may be part of it: "did" -> "made" a decision. */
 const NEAR_WORDS = 3;
 
 /**
  * The used words that earn credit: no mistake names the word (its text, its correction or its
  * `vocab: <word>` label), and at least one use is not next to a mistake. Takes the model's own
- * findings, before unknown turn ids are dropped: a doubtful finding costs a credit, never grants one.
+ * findings, before unknown turn ids are dropped: a doubtful finding costs a credit, never grants one
+ * (one that fits no turn could be about any of them, so nothing is credited).
  */
 export function creditableWords(used: VocabWord[], learnerTurns: { id: string; text: string }[], findings: ConversationFinding[]): VocabWord[] {
   const turnIds = new Set(learnerTurns.map((t) => t.id));
@@ -83,12 +85,26 @@ export function creditableWords(used: VocabWord[], learnerTurns: { id: string; t
       mistakes.push(...at);
       if (at.length === 0 && f.turnId === t.id) unlocated = true;
     }
-    return { text: t.text, mistakes, unlocated };
+    return { text: t.text, mistakes, unlocated, sentence: wordSentences(t.text) };
   });
+  const fitsSomeTurn = (f: ConversationFinding) => {
+    const wrong = textWords(f.original).map((w) => w.toLowerCase());
+    return learnerTurns.some((t) => {
+      const words = textWords(t.text).map((w) => w.toLowerCase());
+      return words.some((_, i) => wrong.every((w, j) => words[i + j] === w));
+    });
+  };
+  if (findings.some((f) => !turnIds.has(f.turnId) && textWords(f.original).length > 0 && !fitsSomeTurn(f))) return [];
   const named = (w: VocabWord) =>
     findings.some((f) => [f.original, f.corrected, /^\s*vocab:(.*)$/i.exec(f.category)?.[1] ?? ""].some((text) => usesHeadword(w.headword, text)));
   const usedCleanly = (w: VocabWord) =>
-    turns.some((t) => !t.unlocated && usesOf(w, t.text).some((u) => t.mistakes.every((m) => u.start - m.end >= NEAR_WORDS || m.start - u.end >= NEAR_WORDS)));
+    turns.some((t) => !t.unlocated && usesOf(w, t.text).some((u) =>
+      t.mistakes.every((m) => {
+        const apart = u.start - m.end >= NEAR_WORDS || m.start - u.end >= NEAR_WORDS;
+        const otherSentence = t.sentence[m.end - 1] < t.sentence[u.start] || t.sentence[m.start] > t.sentence[u.end - 1];
+        return apart || otherSentence;
+      }),
+    ));
   return used.filter((w) => !named(w) && usedCleanly(w));
 }
 

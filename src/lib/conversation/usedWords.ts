@@ -56,6 +56,9 @@ function wordTest(word: string, s: boolean, verb: boolean): (w: string) => boole
 /** The words of a text in order; word positions below index into this. */
 export const textWords = (text: string): string[] => sentencesOf(text).flatMap(wordsOf);
 
+/** For each of `textWords`, the number of its sentence. */
+export const wordSentences = (text: string): number[] => sentencesOf(text).flatMap((s, i) => wordsOf(s).map(() => i));
+
 export interface WordRange {
   start: number;
   /** Exclusive. */

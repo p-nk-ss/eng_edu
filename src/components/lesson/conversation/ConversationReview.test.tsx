@@ -45,6 +45,15 @@ describe("ConversationReview - Say it", () => {
     expect(screen.queryByRole("button", { name: /^Say it/ })).not.toBeInTheDocument();
   });
 
+  it("offers no Say it for a correction without words", () => {
+    const state = analyzed();
+    const turn = state.turns.find((t) => Array.isArray(t.corrections) && t.corrections.length > 0)!;
+    turn.corrections = [{ ...(turn.corrections as object[])[0], corrected: "?" }];
+    const mic: ReviewMic = { listening: false, hearing: "", sttState: "ready", start: vi.fn(), stop: vi.fn() };
+    render(<ConversationReview state={state} onContinue={() => {}} mic={mic} />);
+    expect(screen.queryByRole("button", { name: "Say it: ?" })).not.toBeInTheDocument();
+  });
+
   it("marks a phrase as said and stops the mic; a later final keeps the result", () => {
     const m = setup();
     fireEvent.click(say("went"));

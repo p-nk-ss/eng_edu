@@ -53,6 +53,16 @@ describe("loadDueTarget", () => {
     expect(await loadDueTarget(db, null, NOW)).toEqual({ title: "Present Perfect" });
   });
 
+  it("asks the database for that order and never for a mistake without a topic", async () => {
+    const { db } = makeFakeDb();
+    const find = vi.spyOn(db.errorRecord, "findFirst");
+    await loadDueTarget(db, "g1", NOW);
+    expect(find.mock.calls[0][0]).toMatchObject({
+      where: { status: { not: "MASTERED" }, grammarTopicId: { not: null, notIn: ["g1"] } },
+      orderBy: [{ nextReviewAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    });
+  });
+
   it("returns null when the query fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db } = makeFakeDb();

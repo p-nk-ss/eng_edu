@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { CLAUDE_MODELS } from "@/config/llm-roles";
 import type { CompleteArgs, Provider } from "@/lib/llm/types";
 
 export class DirectAPIProvider implements Provider {
@@ -8,7 +9,7 @@ export class DirectAPIProvider implements Provider {
 
   async complete(args: CompleteArgs): Promise<string> {
     const res = await this.client.messages.create({
-      model: "claude-sonnet-4-6",
+      model: CLAUDE_MODELS.api,
       max_tokens: args.maxTokens ?? 1024,
       system: args.system,
       messages: args.messages

@@ -186,7 +186,7 @@ export function ConversationReview({ state, onContinue, speak, mic }: {
                     <span className="font-semibold">{f.corrected}</span>
                   </span>
                   <span className="text-muted-foreground">{f.explanation}</span>
-                  {mic && (
+                  {mic && saidIt(f.corrected, f.corrected) && ( // not for a correction without words, like "?"
                     <SayIt phrase={f.corrected} current={micRow === i} listening={mic.listening} transcribing={mic.transcribing} recorded={mic.recorded} hearing={mic.hearing} sttState={mic.sttState}
                       result={results[i]} onStart={() => sayIt(i, f.corrected)} onStop={mic.stop} />
                   )}

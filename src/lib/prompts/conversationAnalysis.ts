@@ -46,8 +46,12 @@ const findingSchema: z.ZodType<ConversationFinding> = z.object({
 export const conversationAnalysisSchema = z.object({
   findings: z.array(findingSchema).max(L.findings).default([]),
   topIssues: z.array(z.string().min(1).max(L.text)).max(L.topIssues).default([]),
-  // praise is optional: a malformed list never costs the learner the review
-  strengths: z.array(strengthSchema).default([]).catch([]),
+  // praise is optional: a malformed entry is dropped and never costs the learner the review
+  strengths: z
+    .array(z.unknown())
+    .default([])
+    .catch([])
+    .transform((all) => all.flatMap((s) => strengthSchema.safeParse(s).data ?? [])),
 });
 
 export interface ConversationAnalysis {
@@ -81,9 +85,12 @@ function buildTranscript(turns: AnalysisInput["turns"]): string {
   return turns.map((t) => (t.role === "learner" ? `[${t.id}] ${t.text}` : `(partner) ${t.text}`)).join("\n");
 }
 
+/** Only the api and local providers need a limit; 30 findings do not fit their default. */
+const ANALYSIS_MAX_TOKENS = 4096;
+
 /** Post-conversation analysis (role `conversation_analysis`). Response: conversationAnalysisSchema. */
 export function conversationAnalysisPrompt(input: AnalysisInput): CompleteArgs {
   const system = buildSystem(input);
   const transcript = buildTranscript(input.turns);
-  return { system, messages: [{ role: "user", content: "Review this conversation.\n" + transcript }] };
+  return { system, messages: [{ role: "user", content: "Review this conversation.\n" + transcript }], maxTokens: ANALYSIS_MAX_TOKENS };
 }

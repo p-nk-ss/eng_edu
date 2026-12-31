@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("../db", () => ({ prisma: {} }));
 
-import type { ConversationAnalysis } from "../prompts/conversationAnalysis";
+import type { ConversationAnalysis, ConversationFinding } from "../prompts/conversationAnalysis";
 import { makeFakeDb, type FakeState } from "./fakeConversationDb";
 import { analysisMeta, chatMeta } from "./sessionMeta";
 import { AnalysisUnavailableError, creditableWords, finishWarmup } from "./analyze";
@@ -261,6 +261,24 @@ describe("creditableWords", () => {
   it("one clean use is enough", () => {
     const turns = [{ id: "l1", text: "I did a decision" }, { id: "l2", text: "It was a hard decision" }];
     expect(creditableWords([word("decision")], turns, [finding("did")])).toHaveLength(1);
+  });
+});
+
+describe("creditableWords - which mistakes count as near", () => {
+  const customer = { id: "v", headword: "customer", pos: "noun", cefrLevel: "B1" };
+  const f = (original: string, turnId = "l1") => ({
+    turnId, original, corrected: "x", explanation: "x", category: "general", severity: "major" as const, grammarTopicId: null,
+  });
+  const credit = (text: string, ...findings: ConversationFinding[]) => creditableWords([customer], [{ id: "l1", text }], findings).length === 1;
+
+  it("a mistake in the sentence before or after does not count", () => {
+    expect(credit("I went to there. The customer was angry.", f("went to there"))).toBe(true);
+    expect(credit("I like my customer. It give me energy.", f("It give"))).toBe(true);
+    expect(credit("I went to there the customer was angry.", f("went to there"))).toBe(false);
+  });
+
+  it("a mistake that fits no turn at all blocks the credit", () => {
+    expect(credit("I did a customer.", f("I done", "[l1]"))).toBe(false);
   });
 });
 

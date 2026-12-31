@@ -8,7 +8,7 @@ import { ANALYSIS_PROMPT_VERSION, conversationAnalysisPrompt } from "./conversat
 import { conversationPartnerPrompt, PARTNER_PROMPT_VERSION } from "./conversationPartner";
 import { QUICK_FIX_PROMPT_VERSION, quickFixPrompt } from "./quickFix";
 
-const hash = (args: CompleteArgs) => createHash("sha256").update(JSON.stringify(args)).digest("hex").slice(0, 16);
+const hash = ({ system, messages }: CompleteArgs) => createHash("sha256").update(JSON.stringify([system, messages])).digest("hex").slice(0, 16);
 
 const PROMPTS: { name: string; version: number; args: CompleteArgs; known: Record<number, string> }[] = [
   {
@@ -18,13 +18,13 @@ const PROMPTS: { name: string; version: number; args: CompleteArgs; known: Recor
       level: "B1", interests: "films", theme: "Work", intro: "Hi!", grammar: { title: "Past Simple" }, reviewGrammar: { title: "Articles" },
       vocab: ["deadline"], noQuestion: true, wrapUp: true, history: [{ role: "partner", text: "Hi!" }, { role: "learner", text: "Hello." }],
     }),
-    known: { 1: "043e7cd1972df20e" },
+    known: { 1: "ee70830886b00daa" },
   },
   {
     name: "QUICK_FIX",
     version: QUICK_FIX_PROMPT_VERSION,
     args: quickFixPrompt({ level: "B1", text: "I goed home" }),
-    known: { 1: "b8bee6b0ec801a62" },
+    known: { 1: "ae1025e12e051a60" },
   },
   {
     name: "ANALYSIS",
@@ -33,7 +33,7 @@ const PROMPTS: { name: string; version: number; args: CompleteArgs; known: Recor
       level: "B1", grammarTopics: [{ id: "g1", title: "Past Simple" }],
       turns: [{ id: "p0", role: "partner", text: "Hi!" }, { id: "l1", role: "learner", text: "I goed home" }],
     }),
-    known: { 1: "7383c69cdb2568de" },
+    known: { 1: "cb5dd6472791835f" },
   },
 ];
 
