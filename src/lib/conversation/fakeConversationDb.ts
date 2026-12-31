@@ -58,6 +58,9 @@ export interface FakeGrammarTopic {
   sortOrder?: number;
 }
 
+type ExactErrorWhere = { lessonId: string; grammarTopicId: string | null; category: string };
+type DueErrorWhere = { status: { not: string }; nextReviewAt: { lt: Date }; grammarTopicId: { not: null; notIn: string[] } };
+
 export interface FakeState {
   lessons: FakeLesson[];
   sessions: FakeSession[];
@@ -227,7 +230,18 @@ export function makeFakeDb(init: Partial<FakeState> = {}): { db: AnalyzeFakeDb; 
       findMany: async ({ where }: { where: { lessonId: string } }) => state.exercises.filter((e) => e.lessonId === where.lessonId),
     },
     errorRecord: {
-      findFirst: async ({ where, select }: { where: { lessonId: string; grammarTopicId: string | null; category: string }; select?: Record<string, boolean> }) => {
+      findFirst: async ({ where, select }: { where: ExactErrorWhere | DueErrorWhere; select?: Record<string, boolean> }) => {
+        if ("nextReviewAt" in where) {
+          // the query of dueTarget.ts, ordered as it asks
+          const due = state.errorRecords
+            .filter(
+              (e) =>
+                e.status !== where.status.not && e.nextReviewAt < where.nextReviewAt.lt &&
+                e.grammarTopicId !== null && !where.grammarTopicId.notIn.includes(e.grammarTopicId),
+            )
+            .sort((a, b) => +a.nextReviewAt - +b.nextReviewAt || +a.createdAt - +b.createdAt || a.id.localeCompare(b.id))[0];
+          return due ? { grammarTopic: state.grammarTopics.find((g) => g.id === due.grammarTopicId) ?? null } : null;
+        }
         const row = state.errorRecords.find(
           (e) => e.lessonId === where.lessonId && e.grammarTopicId === where.grammarTopicId && e.category === where.category,
         );
