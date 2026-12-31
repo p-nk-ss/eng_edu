@@ -51,7 +51,8 @@ describe("conversationAnalysisPrompt", () => {
     const system = conversationAnalysisPrompt(input).system ?? "";
     expect(system).toContain('{"findings":[...],"topIssues":[...],"strengths":[...]}');
     expect(system).toContain("Only real strengths; return an empty array rather than polite praise.");
-    expect(system).toMatch(/empty arrays/i);
+    expect(system).toContain("(findings and topIssues are empty arrays when the learner made no mistakes)");
+    expect(system).toContain("one continuous phrase");
   });
 });
 

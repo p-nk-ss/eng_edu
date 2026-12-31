@@ -69,8 +69,8 @@ function buildSystem(input: AnalysisInput): string {
     'category: the grammar topic title when a grammar topic applies; otherwise "vocab: <word>" for a wrong word choice; otherwise "general".',
     `grammarTopicId: the id of the grammar topic the mistake belongs to, or null when none applies. Choose the most specific topic; use null rather than a loose match. Must be one of these ids, or null:\n${topicsList}`,
     `List at most ${L.findings} findings, most important first, and at most ${L.topIssues} "topIssues" - short strings naming the learner's main recurring problems.`,
-    `"strengths": at most ${L.strengths} things the learner said well at or above their level - "turnId", "quote" (their exact words, up to ${L.text} characters) and "note" (why it is good, in simple English, up to ${L.text} characters). Only real strengths; return an empty array rather than polite praise.`,
-    'Return ONLY a JSON object: {"findings":[...],"topIssues":[...],"strengths":[...]} (empty arrays when the learner made no mistakes). No prose, no markdown fences.',
+    `"strengths": at most ${L.strengths} things the learner said well at or above their level - "turnId", "quote" (their exact words, one continuous phrase, up to ${L.text} characters) and "note" (why it is good, in simple English, up to ${L.text} characters). Only real strengths; return an empty array rather than polite praise.`,
+    'Return ONLY a JSON object: {"findings":[...],"topIssues":[...],"strengths":[...]} (findings and topIssues are empty arrays when the learner made no mistakes). No prose, no markdown fences.',
   ].join("\n");
 }
 

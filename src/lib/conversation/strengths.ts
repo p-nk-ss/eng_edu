@@ -1,29 +1,41 @@
 import { normalizeLoose } from "../lesson/exerciseChecks";
 import { ANALYSIS_LIMITS, type ConversationFinding, type ConversationStrength } from "../prompts/conversationAnalysis";
 
-const flat = (s: string): string => s.toLowerCase().replace(/\s+/g, " ").trim();
+const wordsOf = (s: string): string[] => normalizeLoose(s).split(" ").filter(Boolean);
 
-/** Does `inner` occur in `outer` as whole words? False when it has no words. */
-function containsWords(outer: string, inner: string): boolean {
-  const words = normalizeLoose(inner);
-  return words !== "" && ` ${normalizeLoose(outer)} `.includes(` ${words} `);
+/** Start positions of `part` in `words`, as a run of whole words. */
+function runs(words: string[], part: string[]): number[] {
+  if (part.length === 0) return [];
+  return words.flatMap((_, i) => (part.every((w, j) => words[i + j] === w) ? [i] : []));
 }
 
 /**
- * The praise worth showing: the quote is literally in that learner turn and does not overlap a
- * mistake reported on the same turn. At most ANALYSIS_LIMITS.strengths, in the model's order.
+ * The praise worth showing: at least two words, really said in that learner turn (case and
+ * punctuation aside), sharing no words with a mistake reported on the same turn, and not a repeat.
+ * At most ANALYSIS_LIMITS.strengths, in the model's order.
  */
 export function verifiedStrengths(
   strengths: ConversationStrength[],
   learnerTurns: { id: string; text: string }[],
   findings: ConversationFinding[],
 ): ConversationStrength[] {
-  const textById = new Map(learnerTurns.map((t) => [t.id, t.text]));
+  const wordsById = new Map(learnerTurns.map((t) => [t.id, wordsOf(t.text)]));
+  const seen = new Set<string>();
   return strengths
     .filter((s) => {
-      const text = textById.get(s.turnId);
-      if (text === undefined || !flat(s.quote) || !flat(text).includes(flat(s.quote))) return false;
-      return !findings.some((f) => f.turnId === s.turnId && (containsWords(s.quote, f.original) || containsWords(f.original, s.quote)));
+      const turn = wordsById.get(s.turnId) ?? [];
+      const quote = wordsOf(s.quote);
+      const quoteAt = runs(turn, quote);
+      if (quote.length < 2 || quoteAt.length === 0) return false;
+      const overlapsMistake = findings.some((f) => {
+        if (f.turnId !== s.turnId) return false;
+        const mistake = wordsOf(f.original);
+        return runs(turn, mistake).some((m) => quoteAt.some((q) => q < m + mistake.length && m < q + quote.length));
+      });
+      const key = `${s.turnId} ${quote.join(" ")}`;
+      if (overlapsMistake || seen.has(key)) return false;
+      seen.add(key);
+      return true;
     })
     .slice(0, ANALYSIS_LIMITS.strengths);
 }

@@ -64,7 +64,8 @@ export interface FakeState {
   turns: FakeTurn[];
   profile: { level: string; interests: string } | null;
   grammarTopics: FakeGrammarTopic[];
-  vocab: { id: string; headword: string }[];
+  /** Defaults: pos "noun", cefrLevel "B1". */
+  vocab: { id: string; headword: string; pos?: string; cefrLevel?: string }[];
   errorRecords: FakeErrorRecord[];
   /** Records the order of write calls ("turn.create:learner", "turn.delete", "session.update:STATUS", ...). */
   log: string[];
@@ -203,7 +204,10 @@ export function makeFakeDb(init: Partial<FakeState> = {}): { db: AnalyzeFakeDb; 
           .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id.localeCompare(b.id)),
     },
     vocabItem: {
-      findMany: async ({ where }: { where: { id: { in: string[] } } }) => state.vocab.filter((v) => where.id.in.includes(v.id)),
+      findMany: async ({ where }: { where: { id?: { in: string[] }; headword?: { in: string[] } } }) =>
+        state.vocab
+          .filter((v) => (!where.id || where.id.in.includes(v.id)) && (!where.headword || where.headword.in.includes(v.headword)))
+          .map((v) => ({ pos: "noun", cefrLevel: "B1", ...v })),
     },
     errorRecord: {
       findFirst: async ({ where, select }: { where: { lessonId: string; grammarTopicId: string | null; category: string }; select?: Record<string, boolean> }) => {

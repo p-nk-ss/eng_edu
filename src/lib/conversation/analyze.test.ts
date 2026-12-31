@@ -184,9 +184,9 @@ describe("finishWarmup - grammar topics beyond the lesson focus", () => {
 
 describe("finishWarmup - what went well", () => {
   const lesson = { ...lessonWithTopic, plan: { ...lessonWithTopic.plan, meta: { grammarTopicId: "g1", vocabIds: ["v2", "v1"] } } };
-  const vocab = [{ id: "v1", headword: "deadline" }, { id: "v2", headword: "reply" }];
-  const finish = async (over: Partial<ConversationAnalysis>) => {
-    const fake = setupActiveSession({ lessons: [lesson], vocab });
+  const vocab: FakeState["vocab"] = [{ id: "v1", headword: "deadline" }, { id: "v2", headword: "reply" }];
+  const finish = async (over: Partial<ConversationAnalysis>, words = vocab) => {
+    const fake = setupActiveSession({ lessons: [lesson], vocab: words });
     const analyse = vi.fn().mockResolvedValue({ findings: [], topIssues: [], strengths: [], ...over });
     return finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
   };
@@ -200,7 +200,10 @@ describe("finishWarmup - what went well", () => {
         { turnId: "l2", quote: "a brilliant sentence", note: "invented" },
         { turnId: "p1", quote: "reply 1", note: "the partner's words" },
         { turnId: "l1", quote: "I are happy", note: "contains the mistake" },
-        { turnId: "l1", quote: "are", note: "part of the mistake" },
+        { turnId: "l1", quote: "are happy", note: "overlaps the mistake" },
+        { turnId: "l2", quote: "akes here", note: "cut inside a word" },
+        { turnId: "l2", quote: "here", note: "one word" },
+        { turnId: "l2", quote: "no mistakes here.", note: "the same again" },
         { turnId: "nope", quote: "all good", note: "unknown turn" },
       ],
     });
@@ -214,13 +217,23 @@ describe("finishWarmup - what went well", () => {
   });
 
   it("keeps the first 3", async () => {
-    const res = await finish({ strengths: ["all", "good", "no", "mistakes", "here"].map((quote) => ({ turnId: "l2", quote, note: "n" })) });
-    expect(res.review?.strengths?.map((s) => s.quote)).toEqual(["all", "good", "no"]);
+    const res = await finish({ strengths: ["all good", "good, no", "no mistakes", "mistakes here"].map((quote) => ({ turnId: "l2", quote, note: "n" })) });
+    expect(res.review?.strengths?.map((s) => s.quote)).toEqual(["all good", "good, no", "no mistakes"]);
   });
 
   it("lists target words the learner used; the partner's use does not count", async () => {
     const res = await finish({});
     expect(res.review?.usedWords).toEqual([{ id: "v1", headword: "deadline" }]);
+  });
+
+  it("does not list a word that is also an easier word of another kind", async () => {
+    const res = await finish({}, [...vocab, { id: "x", headword: "deadline", pos: "verb", cefrLevel: "A1" }]);
+    expect(res.review?.usedWords).toEqual([]);
+  });
+
+  it("accepts a quote that differs only in punctuation", async () => {
+    const res = await finish({ strengths: [{ turnId: "l2", quote: "\u201cAll good no mistakes here.\u201d", note: "n" }] });
+    expect(res.review?.strengths).toHaveLength(1);
   });
 });
 

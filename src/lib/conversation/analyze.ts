@@ -24,7 +24,7 @@ import {
   type WarmupTurn,
 } from "./session";
 import { verifiedStrengths } from "./strengths";
-import { usedTargetWords } from "./usedWords";
+import { usedTargetWords, withoutLowerHomographs } from "./usedWords";
 
 const DAY_MS = 86_400_000;
 
@@ -89,10 +89,16 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
   const topics = await loadAnalysisTopics(db, level, plan?.meta?.grammarTopicId ?? null);
   const topicTitles = new Map(topics.map((t) => [t.id, t.title]));
   const vocabIds = plan?.meta?.vocabIds ?? [];
-  const vocabRows = vocabIds.length
-    ? await db.vocabItem.findMany({ where: { id: { in: vocabIds } }, select: { id: true, headword: true } })
-    : [];
+  const vocabSelect = { id: true, headword: true, pos: true, cefrLevel: true } as const;
+  const vocabRows = vocabIds.length ? await db.vocabItem.findMany({ where: { id: { in: vocabIds } }, select: vocabSelect }) : [];
   const vocab = vocabIds.flatMap((id) => vocabRows.find((v) => v.id === id) ?? []);
+
+  const learnerTurns = state.turns.filter((t) => t.role === "learner");
+  const found = usedTargetWords(vocab, learnerTurns.map((t) => t.text));
+  const sameSpelling = found.length
+    ? await db.vocabItem.findMany({ where: { headword: { in: found.map((v) => v.headword) } }, select: vocabSelect })
+    : [];
+  const usedWords = withoutLowerHomographs(found, sameSpelling);
 
   const args = conversationAnalysisPrompt({
     level,
@@ -107,7 +113,6 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
     throw new AnalysisUnavailableError(e);
   }
 
-  const learnerTurns = state.turns.filter((t) => t.role === "learner");
   const learnerIds = new Set(learnerTurns.map((t) => t.id));
 
   const normalized: ConversationFinding[] = analysis.findings
@@ -139,7 +144,7 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
     topIssues: analysis.topIssues,
     counts,
     strengths: verifiedStrengths(analysis.strengths, learnerTurns, normalized),
-    usedWords: usedTargetWords(vocab, learnerTurns.map((t) => t.text)),
+    usedWords: usedWords.map(({ id, headword }) => ({ id, headword })),
   };
 
   const review = await db.$transaction(async (tx) => {

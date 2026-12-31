@@ -354,8 +354,8 @@ alternate after that). The real-time loop and the teaching feedback are split:
   returns the stored state (idempotent). A failed analysis call throws (`502` from the route) and
   writes nothing, so it can be retried. The UI shows a compact **Conversation Review** (M5c): "What
   went well" (M5d: at most 3 quotes the same call praises; code drops a quote that is not literally in
-  that learner turn or overlaps a reported mistake) and "Target words you used" (found by code, whole
-  words only), "What
+  that learner turn or overlaps a reported mistake) and "Target words you used" (found by code: whole
+  words, inflected by part of speech; a word that is also an easier word of another kind is skipped), "What
   to review" (the top issues), "Your sentences, fixed" (original -> corrected with the explanation
   and a button to hear the correction), how many mistakes were added to the review list, and the full
   annotated conversation (inline highlights, colour-coded by severity) collapsed under "Show full
