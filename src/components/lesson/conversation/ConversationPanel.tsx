@@ -2,13 +2,14 @@
 
 import { Lightbulb, Loader2, RotateCcw, Send, WifiOff } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { partnerState } from "@/lib/conversation/partnerState";
 import type { WarmupState } from "@/lib/conversation/session";
 import type { QuickFix } from "@/lib/prompts/quickFix";
 import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS } from "@/lib/conversation/rules";
 import { ConversationReview } from "./ConversationReview";
 import { useConversation } from "./useConversation";
 import { sttUnavailable, useVoice, type VoiceDeps } from "./useVoice";
-import { HearingLine, MicButton, MicHint, ServiceIndicators, SoundToggle } from "./VoiceControls";
+import { HearingLine, MicButton, MicHint, PartnerStateBadge, ServiceIndicators, SoundToggle } from "./VoiceControls";
 
 const SECONDARY_BTN =
   "flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-5 py-3 font-display font-bold text-foreground enabled:hover:bg-surface-2 disabled:opacity-40";
@@ -180,7 +181,12 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
       </header>
       <div className="-mt-2 flex flex-wrap items-center justify-between gap-2">
         <ServiceIndicators health={v.health} mode={v.mode} sttState={v.sttState} />
-        <SoundToggle muted={v.muted} onToggle={v.toggleMuted} />
+        <div className="flex items-center gap-2">
+          {c.phase === "chat" && !c.offline && !atLimit && (
+            <PartnerStateBadge state={partnerState({ listening: v.listening, streaming: c.streaming, pending: c.pending, speaking: v.speaking })} />
+          )}
+          <SoundToggle muted={v.muted} onToggle={v.toggleMuted} />
+        </div>
       </div>
 
       {c.phase === "starting" && (
@@ -208,9 +214,9 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
             {c.pending ? (
               c.pending
             ) : (
-              <span className="flex items-center gap-2 text-muted-foreground">
+              <span className="flex min-h-6 items-center text-muted-foreground">
                 <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />
-                Partner is typing...
+                <span className="sr-only">Partner is thinking</span>
               </span>
             )}
           </Bubble>

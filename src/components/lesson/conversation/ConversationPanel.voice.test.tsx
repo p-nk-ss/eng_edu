@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { WarmupState, WarmupTurn } from "@/lib/conversation/session";
 import type { TtsPlayer, VoiceMode } from "@/lib/voice/ttsPlayer";
 import type { SpeechHandlers, SpeechInput } from "@/lib/voice/stt";
+import { MAX_TURNS } from "@/lib/conversation/rules";
 import { ConversationPanel } from "./ConversationPanel";
 import { fetchHealthFromApi, type Health } from "./useVoice";
 
@@ -471,6 +472,58 @@ describe("ConversationPanel voice", () => {
     render(<ConversationPanel lessonId="L1" initial={initial as WarmupState} onDone={onDone} />);
     await act(async () => {});
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ConversationPanel partner state", () => {
+  const badge = () => document.querySelector("[data-partner-state]");
+  const setup = (res: Response, initial = active()) => {
+    const f = fakes();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(res));
+    render(<ConversationPanel lessonId="L1" initial={initial} onDone={() => {}} voice={f.voice} />);
+    return f;
+  };
+
+  it("goes Your turn -> Thinking -> Speaking -> Your turn", async () => {
+    const s = manualStream();
+    const f = setup(s.res);
+    expect(badge()).toHaveTextContent("Your turn");
+    type("Hello");
+    enter();
+    await waitFor(() => expect(badge()).toHaveTextContent("Thinking"));
+    const bubble = screen.getByText("Partner is thinking");
+    expect(bubble).toHaveClass("sr-only");
+    expect(screen.queryByText("Partner is typing...")).not.toBeInTheDocument();
+    s.push('{"fix":null}\n');
+    await act(async () => {});
+    expect(badge()).toHaveTextContent("Thinking");
+    s.push("That sounds nice. ");
+    await waitFor(() => expect(badge()).toHaveTextContent("Speaking"));
+    f.emitSpeaking(true);
+    s.close();
+    await waitFor(() => expect(textarea()).toBeEnabled());
+    expect(badge()).toHaveTextContent("Speaking"); // the audio is still playing
+    f.emitSpeaking(false);
+    expect(badge()).toHaveTextContent("Your turn");
+  });
+
+  it("shows Listening while the mic is on", () => {
+    const f = setup(json({}));
+    f.emitSpeaking(true);
+    fireEvent.click(micStart());
+    expect(badge()).toHaveTextContent("Listening");
+  });
+
+  it("is hidden while the partner is offline and at the turn limit", async () => {
+    setup(json({ error: "partner_unavailable" }, 503));
+    type("Hello");
+    enter();
+    expect(await screen.findByText("Conversation partner is offline")).toBeInTheDocument();
+    expect(badge()).toBeNull();
+    cleanup();
+    setup(json({}), active(MAX_TURNS));
+    expect(screen.getByText("You've reached the turn limit")).toBeInTheDocument();
+    expect(badge()).toBeNull();
   });
 });
 

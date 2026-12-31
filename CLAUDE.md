@@ -176,7 +176,8 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     (`ConversationSession.review.vocabCredit`); at most one correct credit per word per lesson across
     speech and exercises, a later wrong exercise answer still counts;
     (5) ✅ the partner keeps one due grammar mistake as an extra background target, by title only
-    (`src/lib/conversation/dueTarget.ts`).
+    (`src/lib/conversation/dueTarget.ts`);
+    (6) ✅ a Listening / Thinking / Speaking / Your turn badge (`src/lib/conversation/partnerState.ts`).
 - M6 Scenarios + wrap-up.
 
 ## Dev guidelines

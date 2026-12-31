@@ -108,7 +108,7 @@ describe("ConversationPanel", () => {
       setScrollTop.mockClear();
       s.push("Streaming reply");
       await screen.findByText("Streaming reply");
-      expect(setScrollTop.mock.contexts).toContain(list);
+      await waitFor(() => expect(setScrollTop.mock.contexts).toContain(list)); // set in an effect after the text appears
       s.close();
       await waitFor(() => expect(textarea()).toBeEnabled());
     } finally {

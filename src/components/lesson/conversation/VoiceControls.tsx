@@ -1,6 +1,7 @@
 "use client";
 
-import { AudioLines, CircleHelp, Mic, MicOff, Square, Volume2, VolumeX, Wifi, WifiOff, type LucideIcon } from "lucide-react";
+import { AudioLines, CircleHelp, Ear, Loader2, MessageCircle, Mic, MicOff, Square, Volume2, VolumeX, Wifi, WifiOff, type LucideIcon } from "lucide-react";
+import type { PartnerState } from "@/lib/conversation/partnerState";
 import type { VoiceMode } from "@/lib/voice/ttsPlayer";
 import type { Health, SttState } from "./useVoice";
 
@@ -76,6 +77,24 @@ export function MicHint({ listening, stopped, sttState }: { listening: boolean; 
         </p>
       )}
     </>
+  );
+}
+
+const PARTNER_STATE: Record<PartnerState, { icon: LucideIcon; text: string; motion?: string }> = {
+  listening: { icon: Ear, text: "Listening", motion: "motion-safe:animate-pulse" },
+  thinking: { icon: Loader2, text: "Thinking", motion: "motion-safe:animate-spin" },
+  speaking: { icon: AudioLines, text: "Speaking", motion: "motion-safe:animate-pulse" },
+  yourTurn: { icon: MessageCircle, text: "Your turn" },
+};
+
+/** Whose turn it is. Not a live region: the transcript already announces the replies. */
+export function PartnerStateBadge({ state }: { state: PartnerState }) {
+  const { icon: Icon, text, motion } = PARTNER_STATE[state];
+  return (
+    <p data-partner-state={state} className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-1 text-sm font-semibold">
+      <Icon size={16} className={motion} aria-hidden />
+      {text}
+    </p>
   );
 }
 
