@@ -51,7 +51,7 @@ function buildSystem(input: AnalysisInput): string {
     `For each mistake, report: "turnId" (the id of the learner turn, exactly as given), "original" (the wrong words copied verbatim, up to ${L.text} characters), "corrected" (the fixed words, up to ${L.text} characters), "explanation" (why, in simple English for the learner's level, up to ${L.text} characters), "category", "severity" and "grammarTopicId".`,
     'severity: "major" = an error that blocks understanding or a core grammar error at the learner\'s level; "moderate" = a noticeable error that does not block understanding; "minor" = a small slip or a naturalness issue.',
     'category: the grammar topic title when a grammar topic applies; otherwise "vocab: <word>" for a wrong word choice; otherwise "general".',
-    `grammarTopicId: the id of the grammar topic the mistake belongs to, or null when none applies. Must be one of these ids, or null:\n${topicsList}`,
+    `grammarTopicId: the id of the grammar topic the mistake belongs to, or null when none applies. Choose the most specific topic; use null rather than a loose match. Must be one of these ids, or null:\n${topicsList}`,
     `List at most ${L.findings} findings, most important first, and at most ${L.topIssues} "topIssues" - short strings naming the learner's main recurring problems.`,
     'Return ONLY a JSON object: {"findings":[...],"topIssues":[...]} (empty arrays when the learner made no mistakes). No prose, no markdown fences.',
   ].join("\n");

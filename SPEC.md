@@ -336,8 +336,9 @@ alternate after that). The real-time loop and the teaching feedback are split:
 - **Post-conversation analysis (Claude, `conversation_analysis` role):** triggered by
   `POST /api/conversation/finish {action: "review"}`, and only when at least **2** learner turns
   were exchanged (`MIN_TURNS_FOR_REVIEW`) — otherwise the session is marked `SKIPPED` with no LLM
-  call and no errors. The full transcript (turns with ids) **plus the lesson's grammar-topic list
-  (with ids)** is sent in **one** call → strict-JSON findings array
+  call and no errors. The full transcript (turns with ids) **plus the grammar topics a mistake may be
+  filed under (with ids: the lesson's topic and, since M5d, every teachable topic up to the learner's
+  level, mastered ones included)** is sent in **one** call → strict-JSON findings array
   `{turnId, grammarTopicId?, original, corrected, explanation, category, severity}`, where
   `severity ∈ minor | moderate | major`. Findings are written back to `ConversationTurn.corrections`
   (all severities, for the review UI). **Only `major` findings** are converted to `ErrorRecord`s

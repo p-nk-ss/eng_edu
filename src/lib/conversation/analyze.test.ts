@@ -145,6 +145,39 @@ describe("finishWarmup - error dedup", () => {
   });
 });
 
+describe("finishWarmup - grammar topics beyond the lesson focus", () => {
+  const grammarTopics = [
+    { id: "g1", title: "Present Perfect", name: "RAW_G1", description: null, cefrLevel: "A2" },
+    { id: "g2", title: "Past Simple", name: "RAW_G2", description: null, cefrLevel: "A2" },
+    { id: "g3", title: "Articles", name: "RAW_G3", description: null, cefrLevel: "A2" },
+  ];
+
+  it("files major mistakes under their own topics, one record each", async () => {
+    const fake = setupActiveSession({ grammarTopics });
+    const analysis: ConversationAnalysis = {
+      findings: [
+        { turnId: "l1", original: "I are", corrected: "I was", explanation: "e1", category: "x", severity: "major", grammarTopicId: "g2" },
+        { turnId: "l3", original: "a deadline", corrected: "the deadline", explanation: "e2", category: "x", severity: "major", grammarTopicId: "g3" },
+      ],
+      topIssues: [],
+    };
+    const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
+
+    expect(fake.state.errorRecords.map((e) => [e.grammarTopicId, e.category])).toEqual([["g2", "Past Simple"], ["g3", "Articles"]]);
+    expect(res.review?.errorsAdded).toBe(2);
+    expect((res.turns.find((t) => t.id === "l1")!.corrections as { category: string }[])[0].category).toBe("Past Simple");
+  });
+
+  it("offers the level's topics when the lesson has no grammar focus", async () => {
+    const lesson = { ...lessonWithTopic, plan: { ...lessonWithTopic.plan, meta: { grammarTopicId: null, vocabIds: [] } } };
+    const fake = setupActiveSession({ grammarTopics, lessons: [lesson] });
+    const analyse = vi.fn().mockResolvedValue({ findings: [], topIssues: [] });
+    await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+
+    expect(analyse.mock.calls[0][0].system).toContain("[g2] Past Simple");
+  });
+});
+
 describe("finishWarmup - unknown ids", () => {
   it("drops findings on a partner turn id or an unknown id; nulls an unknown grammarTopicId", async () => {
     const fake = setupActiveSession();

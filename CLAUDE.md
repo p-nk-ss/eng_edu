@@ -163,7 +163,10 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     auto-stop (30 s idle safety, transparent restarts, beep + "Mic stopped - tap to continue"); compact
     review with the full conversation collapsed; portable Kokoro in `.kokoro/`; `conversation:try` shows
     quick fixes. See `docs/superpowers/specs/2026-10-10-m5c-conversation-quality-design.md`.
-  - **M5 complete.**
+  - **M5d** (in progress) - conversation learning loop, 8 independent items (spec
+    `docs/superpowers/specs/2026-12-31-m5d-conversation-learning-loop-design.md`, one plan per item):
+    (1) ✅ the conversation analysis files mistakes under any teachable topic up to the learner's level
+    (`src/lib/conversation/analysisTopics.ts`), not only the lesson's focus.
 - M6 Scenarios + wrap-up.
 
 ## Dev guidelines

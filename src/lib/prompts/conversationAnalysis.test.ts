@@ -39,6 +39,7 @@ describe("conversationAnalysisPrompt", () => {
     const system = conversationAnalysisPrompt(input).system ?? "";
     expect(system).toMatch(/grammarTopicId/);
     expect(system).toMatch(/one of these ids, or null/i);
+    expect(system).toContain("Choose the most specific topic; use null rather than a loose match.");
     expect(system).toContain('"vocab: <word>"');
     expect(system).toContain("general");
     expect(system).toContain('"major"');

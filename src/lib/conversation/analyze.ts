@@ -10,6 +10,7 @@ import {
   type ConversationAnalysis,
   type ConversationFinding,
 } from "../prompts/conversationAnalysis";
+import { loadAnalysisTopics } from "./analysisTopics";
 import { finishOutcome, learnerTurnCount } from "./rules";
 import {
   defaultDb,
@@ -81,16 +82,15 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
   if (!session || !lesson) throw new LessonNotFoundError(lessonId);
 
   const plan = lesson.plan as unknown as Partial<LessonPlan> | null;
-  const topicId = plan?.meta?.grammarTopicId ?? null;
-  const topic = topicId
-    ? await db.grammarTopic.findUnique({ where: { id: topicId }, select: { id: true, title: true, name: true } })
-    : null;
   const profile = await db.profile.findFirst({ select: { level: true } });
+  const level = profile?.level ?? "B1";
+  const topics = await loadAnalysisTopics(db, level, plan?.meta?.grammarTopicId ?? null);
+  const topicTitles = new Map(topics.map((t) => [t.id, t.title]));
 
   const args = conversationAnalysisPrompt({
-    level: profile?.level ?? "B1",
+    level,
     turns: state.turns.map((t) => ({ id: t.id, role: t.role, text: t.text })),
-    grammarTopics: topic ? [{ id: topic.id, title: topic.title ?? topic.name }] : [],
+    grammarTopics: topics,
   });
 
   let analysis: ConversationAnalysis;
@@ -106,11 +106,11 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
   const normalized: ConversationFinding[] = analysis.findings
     .filter((f) => learnerIds.has(f.turnId))
     .map((f) => {
-      const validTopic = topic !== null && f.grammarTopicId === topic.id;
+      const topicTitle = f.grammarTopicId === null ? undefined : topicTitles.get(f.grammarTopicId);
       return {
         ...f,
-        grammarTopicId: validTopic ? topic!.id : null,
-        category: validTopic ? topic!.title ?? topic!.name : f.category || "general",
+        grammarTopicId: topicTitle === undefined ? null : f.grammarTopicId,
+        category: topicTitle ?? (f.category || "general"),
       };
     });
 
