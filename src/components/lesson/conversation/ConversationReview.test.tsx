@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { WarmupState } from "@/lib/conversation/session";
-import { ConversationReview } from "./ConversationReview";
+import { ConversationReview, type ReviewMic } from "./ConversationReview";
+import type { ListenHandlers } from "./useVoice";
 
 const finding = (turnId: string, original: string, corrected: string, severity: "minor" | "moderate" | "major") => ({
   turnId, original, corrected, explanation: `Explain ${original}.`, category: "grammar", severity, grammarTopicId: null,
@@ -18,6 +19,96 @@ const analyzed = (): WarmupState => ({
     { id: "t5", role: "learner", text: "Thanks.", turnIndex: 5, quickFix: null, corrections: [] },
   ],
   review: { topIssues: ["Irregular past tense", "Articles before adjectives"], counts: { minor: 1, moderate: 1, major: 1 }, errorsAdded: 2 },
+});
+
+describe("ConversationReview - Say it", () => {
+  /** A mic the test drives: start() captures the handlers, `set` re-renders with new mic state. */
+  function setup() {
+    const h: { current: ListenHandlers | null } = { current: null };
+    const start = vi.fn((x: ListenHandlers) => void (h.current = x));
+    const stop = vi.fn();
+    const mic = (over: Partial<ReviewMic> = {}): ReviewMic => ({ listening: false, hearing: "", sttState: "ready", start, stop, ...over });
+    const ui = (over?: Partial<ReviewMic>) => <ConversationReview state={analyzed()} onContinue={() => {}} mic={mic(over)} />;
+    const { rerender } = render(ui());
+    return {
+      start,
+      stop,
+      set: (over: Partial<ReviewMic>) => rerender(ui(over)),
+      hear: (k: keyof ListenHandlers, text: string) => act(() => h.current![k](text)),
+    };
+  }
+  const row = (i: number) => within(screen.getByRole("list", { name: "Your sentences, fixed" })).getAllByRole("listitem")[i];
+  const say = (name: string) => screen.getByRole("button", { name: `Say it: ${name}` });
+
+  it("shows no Say it buttons without a mic", () => {
+    render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
+    expect(screen.queryByRole("button", { name: /^Say it/ })).not.toBeInTheDocument();
+  });
+
+  it("marks a phrase as said and stops the mic; a later final keeps the result", () => {
+    const m = setup();
+    fireEvent.click(say("went"));
+    expect(m.start).toHaveBeenCalledTimes(1);
+    m.set({ listening: true });
+    m.hear("onInterim", "yes I");
+    expect(m.stop).not.toHaveBeenCalled();
+    m.hear("onInterim", "yes I went");
+    m.hear("onInterim", "yes I went there");
+    expect(m.stop).toHaveBeenCalledTimes(1);
+    expect(row(0)).toHaveTextContent("Got it");
+    m.hear("onFinal", "noise");
+    m.set({ listening: false });
+    expect(row(0)).toHaveTextContent("Got it");
+    expect(row(0)).not.toHaveTextContent("try again");
+  });
+
+  it("accepts the phrase in the final text alone", () => {
+    const m = setup();
+    fireEvent.click(say("went"));
+    m.hear("onFinal", "I went");
+    expect(row(0)).toHaveTextContent("Got it");
+  });
+
+  it("shows what was heard on a miss and clears it on a retry", () => {
+    const m = setup();
+    fireEvent.click(say("went"));
+    m.hear("onFinal", "I want");
+    expect(row(0)).toHaveTextContent('Heard: "I want" - try again');
+    expect(say("went")).toBeEnabled();
+    fireEvent.click(say("went"));
+    expect(m.start).toHaveBeenCalledTimes(2);
+    expect(row(0)).not.toHaveTextContent("Heard:");
+  });
+
+  it("asks to try again when nothing was recognised", () => {
+    const m = setup();
+    fireEvent.click(say("went"));
+    m.hear("onFinal", "");
+    expect(row(0)).toHaveTextContent("Didn't catch that - try again");
+  });
+
+  it("a blocked mic shows the reason in the row and the row can be tried again", () => {
+    const m = setup();
+    fireEvent.click(say("went"));
+    m.hear("onFinal", "");
+    m.set({ sttState: "blocked" });
+    expect(row(0)).toHaveTextContent("Microphone blocked - allow it in the browser");
+    expect(row(0)).not.toHaveTextContent("Didn't catch that");
+    expect(row(1)).not.toHaveTextContent("Microphone blocked");
+    expect(say("went")).toBeEnabled();
+  });
+
+  it("only the active row listens", () => {
+    const m = setup();
+    fireEvent.click(say("went"));
+    m.set({ listening: true, hearing: "I" });
+    expect(within(row(0)).getByText("Hearing: I")).toBeInTheDocument();
+    expect(say("a very busy week")).toBeDisabled();
+    expect(say("present words")).toBeDisabled();
+    fireEvent.click(within(row(0)).getByRole("button", { name: "Stop" }));
+    expect(m.stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Continue to exercises" })).toBeEnabled();
+  });
 });
 
 describe("ConversationReview", () => {

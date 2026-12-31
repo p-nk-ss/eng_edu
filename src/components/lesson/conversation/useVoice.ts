@@ -77,8 +77,8 @@ export interface ListenHandlers {
 }
 
 /**
- * `enabled` is false when the conversation can no longer be used (analysed / skipped / unavailable
- * on mount): then nothing is created and /api/health is not fetched.
+ * `enabled` is false when there is nothing to say or hear (conversation skipped / unavailable on
+ * mount): then nothing is created and /api/health is not fetched.
  */
 export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const depsRef = useRef(deps); // fixed for the life of the mount

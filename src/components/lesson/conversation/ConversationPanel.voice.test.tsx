@@ -461,7 +461,6 @@ describe("ConversationPanel voice", () => {
   });
 
   it.each([
-    ["analysed", { status: "ANALYZED", turns: turnsWith(1), review: { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 0 } }],
     ["skipped", { status: "SKIPPED", turns: turnsWith(1), review: null }],
     ["unavailable", { status: "UNAVAILABLE", turns: [], review: null }],
   ] as const)("no voice setup and no health fetch for a %s session", async (_name, initial) => {
@@ -471,6 +470,41 @@ describe("ConversationPanel voice", () => {
     render(<ConversationPanel lessonId="L1" initial={initial as WarmupState} onDone={onDone} />);
     await act(async () => {});
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ConversationPanel voice in a finished review", () => {
+  const reviewed: WarmupState = {
+    status: "ANALYZED",
+    turns: [
+      { id: "p0", role: "partner", text: OPENING, turnIndex: 0, quickFix: null, corrections: null },
+      { id: "l1", role: "learner", text: "I goed home.", turnIndex: 1, quickFix: null, corrections: [
+        { turnId: "l1", original: "goed", corrected: "went", explanation: "Irregular.", category: "grammar", severity: "major", grammarTopicId: null },
+      ] },
+    ],
+    review: { topIssues: [], counts: { minor: 0, moderate: 0, major: 1 }, errorsAdded: 1 },
+  };
+
+  it("Hear and Say it work after a reload", () => {
+    const f = fakes();
+    render(<ConversationPanel lessonId="L1" initial={reviewed} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(screen.getByRole("button", { name: "Hear the corrected version: went" }));
+    expect(f.player.speakAll).toHaveBeenCalledWith("went");
+
+    fireEvent.click(screen.getByRole("button", { name: "Say it: went" }));
+    expect(f.log.slice(-2)).toEqual(["stop", "speech.start"]); // the partner goes quiet first
+    f.sp("onInterim", "I went");
+    expect(screen.getByText("Got it")).toBeInTheDocument();
+    f.sp("onFinal", "I went");
+    f.sp("onEnd", "user");
+    expect(screen.getByRole("button", { name: "Say it: went" })).toBeEnabled();
+  });
+
+  it("no Say it when speech input cannot work here; Hear stays", () => {
+    const f = fakes({ supported: false, reason: "missing" });
+    render(<ConversationPanel lessonId="L1" initial={reviewed} onDone={() => {}} voice={f.voice} />);
+    expect(screen.queryByRole("button", { name: /^Say it/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hear the corrected version: went" })).toBeInTheDocument();
   });
 });
 

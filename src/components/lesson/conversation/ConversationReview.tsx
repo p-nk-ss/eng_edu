@@ -1,9 +1,21 @@
 "use client";
 
 import { ArrowRight, ChevronRight, Volume2 } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { WarmupState } from "@/lib/conversation/session";
 import type { ConversationFinding, Severity } from "@/lib/prompts/conversationAnalysis";
+import { saidIt } from "@/lib/voice/saidIt";
+import { SayIt, type SayItResult } from "./SayIt";
+import type { ListenHandlers, SttState } from "./useVoice";
+
+/** The panel's mic, for saying the corrected phrases aloud. */
+export interface ReviewMic {
+  listening: boolean;
+  hearing: string;
+  sttState: SttState;
+  start(h: ListenHandlers): void;
+  stop(): void;
+}
 
 const SEVERITY_TEXT: Record<Severity, string> = {
   major: "text-danger",
@@ -71,17 +83,43 @@ function addedLine(errorsAdded: number): string {
   return "No mistakes added to your review list";
 }
 
-export function ConversationReview({ state, onContinue, speak }: {
+export function ConversationReview({ state, onContinue, speak, mic }: {
   state: WarmupState;
   onContinue: () => void;
   /** Plays text aloud even when the partner is muted (the panel passes its voice replay). */
   speak?: (text: string) => void;
+  /** Absent when speech input cannot work on this page: then there is no "Say it". */
+  mic?: ReviewMic;
 }) {
   const review = state.review;
   const issuesId = useId();
   const fixedId = useId();
   const findingsByTurn = new Map(state.turns.map((t) => [t.id, t.role === "learner" ? findingsOf(t.corrections) : []]));
   const fixes = state.turns.flatMap((t) => findingsByTurn.get(t.id) ?? []);
+  const [micRow, setMicRow] = useState<number | null>(null);
+  const [results, setResults] = useState<Record<number, SayItResult | undefined>>({});
+
+  function sayIt(row: number, phrase: string) {
+    if (!mic) return;
+    const setResult = (r: SayItResult | undefined) => setResults((all) => ({ ...all, [row]: r }));
+    let said = false; // once heard, later text of the same session changes nothing
+    const check = (heard: string): boolean => {
+      if (said || !saidIt(phrase, heard)) return said;
+      said = true;
+      setResult("ok");
+      return true;
+    };
+    setMicRow(row);
+    setResult(undefined);
+    mic.start({
+      onInterim: (heard) => {
+        if (!said && check(heard)) mic.stop();
+      },
+      onFinal: (heard) => {
+        if (!check(heard)) setResult({ heard });
+      },
+    });
+  }
 
   return (
     <section className="flex flex-col gap-5 rounded-card border border-border bg-surface p-5 shadow-sm">
@@ -115,6 +153,10 @@ export function ConversationReview({ state, onContinue, speak }: {
                     <span className="font-semibold">{f.corrected}</span>
                   </span>
                   <span className="text-muted-foreground">{f.explanation}</span>
+                  {mic && (
+                    <SayIt phrase={f.corrected} current={micRow === i} listening={mic.listening} hearing={mic.hearing} sttState={mic.sttState}
+                      result={results[i]} onStart={() => sayIt(i, f.corrected)} onStop={mic.stop} />
+                  )}
                 </div>
                 {speak && (
                   <button type="button" aria-label={`Hear the corrected version: ${f.corrected}`} onClick={() => speak(f.corrected)}

@@ -73,8 +73,8 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   /** Test seam: fake player / speech input / health check. Defaults create the real ones. */
   voice?: VoiceDeps;
 }) {
-  // voice only for a conversation that can still be used (not analysed / skipped / unavailable on mount)
-  const v = useVoice(voice, initial.status === null || initial.status === "ACTIVE");
+  // voice for a conversation that can still be used and for its review (not skipped / unavailable on mount)
+  const v = useVoice(voice, initial.status === null || initial.status === "ACTIVE" || initial.status === "ANALYZED");
   const c = useConversation(lessonId, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply, onQuickFix: v.speakQuickFix });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -126,7 +126,10 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   }
 
   if (c.phase === "review" && c.reviewState) {
-    return <ConversationReview state={c.reviewState} onContinue={onDone} speak={v.replay} />;
+    const mic = sttUnavailable(v.sttState)
+      ? undefined
+      : { listening: v.listening, hearing: v.hearing, sttState: v.sttState, start: v.startListening, stop: v.stopListening };
+    return <ConversationReview state={c.reviewState} onContinue={onDone} speak={v.replay} mic={mic} />;
   }
   if (c.phase === "done") return null;
 

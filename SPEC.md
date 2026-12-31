@@ -323,7 +323,7 @@ A generated lesson plan contains these sections, in the order the lesson player 
   idle safety stops it. Recognition restarts are transparent (interim words survive). When the mic
   stops by itself a beep plays and the hint "Mic stopped - tap to continue" is shown.
 - **Compact review.** The Conversation Review lists "Your sentences, fixed" (original -> corrected,
-  explanation, hear the correction), what to review, and how many mistakes were added; the full
+  explanation, hear the correction, say it), what to review, and how many mistakes were added; the full
   annotated conversation sits in a collapsed "Show full conversation" disclosure.
 
 **Implementation status:** the player runs warm-up -> review -> written -> results (M5c order above); the scenario (4) and wrap-up (5) ship in M6.
@@ -356,7 +356,9 @@ alternate after that). The real-time loop and the teaching feedback are split:
   to review" (the top issues), "Your sentences, fixed" (original -> corrected with the explanation
   and a button to hear the correction), how many mistakes were added to the review list, and the full
   annotated conversation (inline highlights, colour-coded by severity) collapsed under "Show full
-  conversation".
+  conversation". **Say it** (M5d): when speech input works, each fixed sentence can be said aloud; the
+  row shows "Got it" once its words are heard, or what was heard instead. It checks words, never
+  pronunciation, stores nothing and never blocks Continue.
 
 ## Exercise Types
 
