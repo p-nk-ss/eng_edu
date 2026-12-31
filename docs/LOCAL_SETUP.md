@@ -187,12 +187,11 @@ engine is active). It never blocks the lesson.
 
 ## 2a. Speech-to-text — browser Web Speech (⚠ not local, needs internet)
 
-STT uses Chrome's `webkitSpeechRecognition`, which **streams microphone audio to Google's servers**
+STT by default uses Chrome's `webkitSpeechRecognition`, which **streams microphone audio to Google's servers**
 — it is **not** local and **requires an internet connection**. This is the one part of the "local"
-stack that leaves the machine. It is also **not** covered by the app's health check (`/api/health`, which
-only probes LM Studio and Kokoro), so an offline machine will look healthy but STT will
-fail at capture time. A local **faster-whisper** service is the planned post-MVP replacement
-(behind the same `src/lib/voice/stt.ts` interface).
+stack that leaves the machine. The app's health check (`/api/health`)
+cannot see it, so an offline machine looks healthy until the first capture fails. Section 2b
+describes the optional local fallback.
 
 Use **Chrome** on the desktop for STT support.
 
@@ -202,7 +201,11 @@ or localhost". Typing and the Kokoro voice still work over plain http.
 
 ---
 
-## 2b. Local Whisper trial (M5d item 8 - not used by the app yet)
+## 2b. Local Whisper - optional mic fallback
+
+Used only when Web Speech cannot work (another browser, or no internet) and this server is running;
+enable it with `WHISPER_URL=http://127.0.0.1:8081` in `.env.local` (empty = off, only an address on this
+machine is accepted). The mic then records first and the text appears after you stop.
 
 whisper.cpp runs portable from `.whisper/` (git-ignored). The official Windows release has no Vulkan
 build, so this is the CPU build; the small model is fast enough on it.

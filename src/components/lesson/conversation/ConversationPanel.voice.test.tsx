@@ -102,7 +102,7 @@ function fakes(opts: { mode?: VoiceMode; supported?: boolean; reason?: "insecure
       for (const cb of [...speakingCbs]) cb(s);
     }),
     /** Calls a speech handler inside act(). */
-    sp: <K extends keyof SpeechHandlers>(k: K, ...args: Parameters<SpeechHandlers[K]>) =>
+    sp: <K extends keyof SpeechHandlers>(k: K, ...args: Parameters<NonNullable<SpeechHandlers[K]>>) =>
       act(() => {
         (handlers![k] as (...a: unknown[]) => void)(...args);
       }),
@@ -472,6 +472,112 @@ describe("ConversationPanel voice", () => {
     render(<ConversationPanel lessonId="L1" initial={initial as WarmupState} onDone={onDone} />);
     await act(async () => {});
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ConversationPanel local speech-to-text", () => {
+  const services = (stt?: Health["stt"]) => async (): Promise<Health> => ({ partner: "up", tts: "up", stt });
+  function setup(opts: Parameters<typeof fakes>[0] = {}) {
+    const web = fakes(opts);
+    const local = fakes();
+    vi.stubGlobal("fetch", vi.fn());
+    render(<ConversationPanel lessonId="L1" initial={active()} onDone={() => {}} voice={{ ...web.voice, fallbackSpeech: local.speech }} />);
+    return { web, local };
+  }
+
+  it("unsupported browser + server up -> records locally, the text appears after stop", async () => {
+    const { web, local } = setup({ supported: false, reason: "missing", health: services("up") });
+    expect(await screen.findByText("Mic: local")).toBeInTheDocument();
+    expect(screen.queryByText("Voice input needs Chrome")).not.toBeInTheDocument();
+    type("I think");
+    fireEvent.click(micStart());
+    expect(local.speech.start).toHaveBeenCalledTimes(1);
+    expect(web.speech.start).not.toHaveBeenCalled();
+    expect(screen.getByText("Recording - the text appears when you stop")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Listening... tap to stop" }));
+    expect(local.speech.stop).toHaveBeenCalled();
+    local.sp("onTranscribing");
+    expect(screen.getByText("Transcribing...")).toBeInTheDocument();
+    expect(micStart()).toBeDisabled();
+    local.sp("onFinal", "maybe yes");
+    local.sp("onEnd", "user");
+    expect(textarea()).toHaveValue("I think maybe yes");
+    expect(screen.queryByText("Transcribing...")).not.toBeInTheDocument();
+    expect(micStart()).toBeEnabled();
+  });
+
+  it("typing while the text is on its way wins", async () => {
+    const { local } = setup({ supported: false, reason: "missing", health: services("up") });
+    await screen.findByText("Mic: local");
+    fireEvent.click(micStart());
+    local.sp("onTranscribing");
+    type("typed instead");
+    local.sp("onFinal", "late words");
+    expect(textarea()).toHaveValue("typed instead");
+    expect(micStart()).toBeEnabled();
+  });
+
+  it("a network error moves the next tap to the local mic", async () => {
+    const { web, local } = setup({ health: services("up") });
+    await screen.findByText("Partner: online");
+    fireEvent.click(micStart());
+    expect(web.speech.start).toHaveBeenCalledTimes(1);
+    web.sp("onError", "network");
+    web.sp("onFinal", "");
+    web.sp("onEnd", "error");
+    expect(screen.getByText("Mic: local")).toBeInTheDocument();
+    expect(screen.getByText("Mic stopped - tap to continue")).toBeInTheDocument();
+    fireEvent.click(micStart());
+    expect(web.speech.start).toHaveBeenCalledTimes(1);
+    expect(local.speech.start).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["down", "off", undefined] as const)("server %s -> the hints stay as they were", async (stt) => {
+    setup({ supported: false, reason: "missing", health: services(stt) });
+    await screen.findByText("Partner: online");
+    expect(screen.getByText("Mic: needs Chrome")).toBeInTheDocument();
+    expect(micStart()).toBeDisabled();
+  });
+
+  it("an insecure page and a blocked mic never switch", async () => {
+    setup({ supported: false, reason: "insecure", health: services("up") });
+    await screen.findByText("Partner: online");
+    expect(screen.getByText("Mic: needs HTTPS")).toBeInTheDocument();
+    cleanup();
+    const { web, local } = setup({ health: services("up") });
+    await screen.findByText("Partner: online");
+    fireEvent.click(micStart());
+    web.sp("onError", "blocked");
+    web.sp("onEnd", "error");
+    expect(screen.getByText("Mic: blocked")).toBeInTheDocument();
+    fireEvent.click(micStart());
+    expect(local.speech.start).not.toHaveBeenCalled();
+  });
+
+  it("a working Web Speech is never replaced", async () => {
+    const { web, local } = setup({ health: services("up") });
+    await screen.findByText("Partner: online");
+    fireEvent.click(micStart());
+    web.sp("onFinal", "Hello");
+    web.sp("onEnd", "user");
+    expect(screen.getByText("Mic: ready")).toBeInTheDocument();
+    expect(local.speech.start).not.toHaveBeenCalled();
+  });
+
+  it("leaving the page stops the local recording", async () => {
+    const { local } = setup({ supported: false, reason: "missing", health: services("up") });
+    await screen.findByText("Mic: local");
+    fireEvent.click(micStart());
+    cleanup();
+    expect(local.speech.stop).toHaveBeenCalled();
+  });
+});
+
+describe("fetchHealthFromApi with speech-to-text", () => {
+  it("passes stt through; a body without it still parses", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ partner: "up", tts: "up", stt: "up" })).mockResolvedValueOnce(json({ partner: "up", tts: "up" })));
+    expect(await fetchHealthFromApi()).toEqual({ partner: "up", tts: "up", stt: "up" });
+    expect(await fetchHealthFromApi()).toEqual({ partner: "up", tts: "up" });
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { Check, Mic, Square } from "lucide-react";
 import type { SttState } from "./useVoice";
-import { HearingLine, MicHint } from "./VoiceControls";
+import { HearingLine, MicHint, TranscribingLine } from "./VoiceControls";
 
 /** The last try on one phrase: its words were heard, or what was heard instead ("" = nothing). */
 export type SayItResult = "ok" | { heard: string };
@@ -11,12 +11,14 @@ const BTN =
   "flex min-h-11 items-center gap-2 rounded-xl border border-border bg-surface px-3 text-sm font-semibold enabled:hover:bg-surface-2 disabled:opacity-40";
 
 /** Say one corrected phrase aloud. Checks the words only, never pronunciation. */
-export function SayIt({ phrase, current, listening, hearing, sttState, result, onStart, onStop }: {
+export function SayIt({ phrase, current, listening, transcribing = false, recorded = false, hearing, sttState, result, onStart, onStop }: {
   phrase: string;
   /** This row was the last one to use the mic. */
   current: boolean;
   /** The mic is on (for any row). */
   listening: boolean;
+  transcribing?: boolean;
+  recorded?: boolean;
   hearing: string;
   sttState: SttState;
   result?: SayItResult;
@@ -33,12 +35,13 @@ export function SayIt({ phrase, current, listening, hearing, sttState, result, o
           Stop
         </button>
       ) : (
-        <button type="button" aria-label={`Say it: ${phrase}`} disabled={listening} onClick={onStart} className={BTN}>
+        <button type="button" aria-label={`Say it: ${phrase}`} disabled={listening || transcribing} onClick={onStart} className={BTN}>
           <Mic size={16} aria-hidden />
           Say it
         </button>
       )}
-      {active && !result && <HearingLine text={hearing} />}
+      {active && !result && <HearingLine text={hearing} recorded={recorded} />}
+      {current && transcribing && <TranscribingLine />}
       <div role="status" className="text-sm">
         {result === "ok" ? (
           <p className="flex items-center gap-1 font-semibold text-success">

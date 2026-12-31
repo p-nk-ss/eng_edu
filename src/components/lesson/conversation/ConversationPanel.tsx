@@ -9,7 +9,7 @@ import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS } from "@
 import { ConversationReview } from "./ConversationReview";
 import { useConversation } from "./useConversation";
 import { sttUnavailable, useVoice, type VoiceDeps } from "./useVoice";
-import { HearingLine, MicButton, MicHint, PartnerStateBadge, ServiceIndicators, SoundToggle } from "./VoiceControls";
+import { HearingLine, MicButton, MicHint, PartnerStateBadge, ServiceIndicators, SoundToggle, TranscribingLine } from "./VoiceControls";
 
 const SECONDARY_BTN =
   "flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-5 py-3 font-display font-bold text-foreground enabled:hover:bg-surface-2 disabled:opacity-40";
@@ -108,7 +108,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
     void c.finish();
   };
   const send = () => {
-    if (v.listening) v.abandonListening(); // a late transcript must not refill the sent input
+    if (v.listening || v.transcribing) v.abandonListening(); // a late transcript must not refill the sent input
     v.dismissMicStopped();
     void c.send();
   };
@@ -130,7 +130,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   if (c.phase === "review" && c.reviewState) {
     const mic = sttUnavailable(v.sttState)
       ? undefined
-      : { listening: v.listening, hearing: v.hearing, sttState: v.sttState, start: v.startListening, stop: v.stopListening };
+      : { listening: v.listening, transcribing: v.transcribing, recorded: v.micSource === "local", hearing: v.hearing, sttState: v.sttState, start: v.startListening, stop: v.stopListening };
     return <ConversationReview state={c.reviewState} onContinue={onDone} speak={v.replay} mic={mic} />;
   }
   if (c.phase === "done") return null;
@@ -181,7 +181,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
         </p>
       </header>
       <div className="-mt-2 flex flex-wrap items-center justify-between gap-2">
-        <ServiceIndicators health={v.health} mode={v.mode} sttState={v.sttState} />
+        <ServiceIndicators health={v.health} mode={v.mode} sttState={v.sttState} micSource={v.micSource} />
         <div className="flex items-center gap-2">
           {c.phase === "chat" && !(state === "yourTurn" && (c.offline || atLimit)) && (
             <PartnerStateBadge state={state} />
@@ -244,9 +244,10 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
         <p className="rounded-xl bg-surface-2 p-3 text-center font-semibold">You&apos;ve reached the turn limit</p>
       ) : (
         <div className="flex flex-col gap-2">
-          {v.listening && <HearingLine text={v.hearing} />}
+          {v.listening && <HearingLine text={v.hearing} recorded={v.micSource === "local"} />}
+          {v.transcribing && <TranscribingLine />}
           <div className="flex items-end gap-2">
-            <MicButton listening={v.listening} disabled={sttUnavailable(v.sttState) || (!v.listening && inputDisabled)} onClick={toggleMic} />
+            <MicButton listening={v.listening} disabled={sttUnavailable(v.sttState) || v.transcribing || (!v.listening && inputDisabled)} onClick={toggleMic} />
             <textarea
               ref={inputRef}
               aria-label="Your message"
@@ -255,7 +256,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
               value={c.draft}
               disabled={inputDisabled}
               onChange={(e) => {
-                if (v.listening) v.abandonListening(); // typing wins: no later transcript overwrites it
+                if (v.listening || v.transcribing) v.abandonListening(); // typing wins: no later transcript overwrites it
                 c.setDraft(e.target.value);
               }}
               onKeyDown={onKeyDown}

@@ -1,13 +1,15 @@
 "use client";
 
 // Voice for the warm-up conversation: the partner's streamed reply is split into sentences and
-// spoken by the TTS player; the mic fills the learner's input via Web Speech (never auto-sent).
+// spoken by the TTS player; the mic fills the learner's input via Web Speech (never auto-sent), or
+// through the local Whisper server when Web Speech cannot work and that server is running.
 // Browser-only: the player and speech input are created in an effect (SSR-safe), once per mount.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { QuickFix } from "@/lib/prompts/quickFix";
 import { playBeep } from "@/lib/voice/beep";
 import { createSentenceSplitter, type SentenceSplitter } from "@/lib/voice/sentences";
+import { createRecordedSpeechInput } from "@/lib/voice/recordedStt";
 import { createWebSpeechInput, type SpeechInput } from "@/lib/voice/stt";
 import { createTtsPlayer, type TtsPlayer, type VoiceMode } from "@/lib/voice/ttsPlayer";
 
@@ -15,6 +17,8 @@ export type ServiceStatus = "up" | "down";
 export interface Health {
   partner: ServiceStatus;
   tts: ServiceStatus;
+  /** Local Whisper; "off" when not configured. */
+  stt?: ServiceStatus | "off";
 }
 export type SttState = "ready" | "unsupported" | "insecure" | "blocked" | "network" | "failed";
 
@@ -28,6 +32,8 @@ function unsupportedState(speech: SpeechInput): SttState {
 export interface VoiceDeps {
   player?: TtsPlayer;
   speech?: SpeechInput;
+  /** Replaces `speech` when that cannot work and the local server is up. */
+  fallbackSpeech?: SpeechInput;
   fetchHealth?: () => Promise<Health | null>;
   /** The soft "mic stopped" beep; defaults to the WebAudio one. */
   beep?: () => void;
@@ -49,7 +55,8 @@ export async function fetchHealthFromApi(): Promise<Health | null> {
     const res = await fetch("/api/health", { cache: "no-store" });
     if (!res.ok) return null;
     const body = (await res.json()) as Partial<Health> | null;
-    return body && isStatus(body.partner) && isStatus(body.tts) ? { partner: body.partner, tts: body.tts } : null;
+    if (!body || !isStatus(body.partner) || !isStatus(body.tts)) return null;
+    return { partner: body.partner, tts: body.tts, ...(isStatus(body.stt) || body.stt === "off" ? { stt: body.stt } : {}) };
   } catch {
     return null;
   }
@@ -84,6 +91,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const depsRef = useRef(deps); // fixed for the life of the mount
   const playerRef = useRef<TtsPlayer | null>(null);
   const speechRef = useRef<SpeechInput | null>(null);
+  const fallbackRef = useRef<SpeechInput | null>(null);
   const splitterRef = useRef<SentenceSplitter>(createSentenceSplitter());
   /** Bumped on every start/stop so late callbacks from an old session are ignored. */
   const listenSession = useRef(0);
@@ -93,6 +101,9 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const mutedRef = useRef(false);
   const [speaking, setSpeaking] = useState(false);
   const [listening, setListening] = useState(false);
+  /** Recorded mic only: it is off and the text is on its way. */
+  const [transcribing, setTranscribing] = useState(false);
+  const [micSource, setMicSource] = useState<"browser" | "local">("browser");
   /** Recognised text of the current mic session ("Hearing: ..."), cleared when it ends. */
   const [hearing, setHearing] = useState("");
   /** The mic stopped by itself (not by the learner): "Mic stopped - tap to continue". */
@@ -106,7 +117,10 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     const player = d.player ?? createTtsPlayer({ initialMode: "kokoro" });
     const speech = d.speech ?? createWebSpeechInput();
     playerRef.current = player;
+    const fallbackSpeech = d.fallbackSpeech ?? createRecordedSpeechInput();
     speechRef.current = speech;
+    fallbackRef.current = fallbackSpeech;
+    setMicSource("browser");
     setMode(player.mode);
     if (!speech.supported) setSttState(unsupportedState(speech));
     const storedMuted = readMuted();
@@ -129,6 +143,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     const onPageHide = () => {
       player.stop();
       speech.stop();
+      fallbackSpeech.stop();
     };
     window.addEventListener("pagehide", onPageHide);
     return () => {
@@ -139,10 +154,22 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
       listenSession.current++;
       player.stop();
       speech.stop();
+      fallbackSpeech.stop();
       playerRef.current = null;
       speechRef.current = null;
+      fallbackRef.current = null;
     };
   }, [enabled]);
+
+  // Web Speech cannot work here: record and transcribe locally for the rest of this mount.
+  useEffect(() => {
+    const fallback = fallbackRef.current;
+    if (micSource === "local" || health?.stt !== "up" || !fallback?.supported) return;
+    if (sttState !== "unsupported" && sttState !== "network") return;
+    speechRef.current = fallback;
+    setMicSource("local");
+    setSttState("ready");
+  }, [health, sttState, micSource]);
 
   const feedDelta = useCallback((text: string) => {
     const player = playerRef.current;
@@ -169,6 +196,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const abandonListening = useCallback(() => {
     listenSession.current++;
     setListening(false);
+    setTranscribing(false);
     setHearing("");
     speechRef.current?.stop();
   }, []);
@@ -195,6 +223,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     setSttState("ready");
     setMicStopped(false);
     setHearing("");
+    setTranscribing(false);
     setListening(true);
     speech.start({
       onInterim: (t) => {
@@ -202,12 +231,18 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
         setHearing(t);
         h.onInterim(t);
       },
+      onTranscribing: () => {
+        if (!live()) return;
+        setListening(false);
+        setTranscribing(true);
+      },
       onFinal: (t) => {
         if (live()) h.onFinal(t);
       },
       onEnd: (reason) => {
         if (!live()) return;
         setListening(false);
+        setTranscribing(false);
         setHearing("");
         if (reason !== "user") {
           (depsRef.current.beep ?? playBeep)();
@@ -236,6 +271,8 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     toggleMuted,
     speaking,
     listening,
+    transcribing,
+    micSource,
     hearing,
     micStopped,
     dismissMicStopped,

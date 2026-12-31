@@ -43,6 +43,7 @@ npm run answer:check       # grade one answer live (Jev + Claude) against a real
 npm run lessons:backfill   # M4a one-off: score lessons completed before M4a and advance their topics
 npm run conversation:try   # M5a: live terminal warm-up conversation (LM Studio) + one Claude analysis call; no DB writes
 npm run voice:bench        # M5b: voice latency benchmark (LM Studio + Kokoro), 3 fixed lines; no DB writes
+npm run stt:trial          # M5d: local Whisper trial over .whisper/trial/*.wav (does it keep mistakes, how fast)
 ```
 
 ## Database — portable, inside the project (no system install, no Docker)
@@ -58,7 +59,8 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
 - **LM Studio** + **Qwen3-14B** (Q6_K, ~12 GB — fits 16 GB VRAM; 30B does NOT) on `:1234`, Vulkan
   backend (works on RX 9070 XT / RDNA4). `conversation` role is **local-only** (Claude providers
   can't stream — no cloud fallback).
-- **Kokoro-82M** TTS on `:8880`. STT is browser Web Speech (⚠ not local, needs internet).
+- **Kokoro-82M** TTS on `:8880`. STT is browser Web Speech (⚠ not local, needs internet),
+  with an optional local Whisper fallback (`WHISPER_URL`, `docs/LOCAL_SETUP.md` 2b).
 
 ## Key decisions & gotchas
 
@@ -180,7 +182,9 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     (`src/lib/conversation/dueTarget.ts`);
     (6) ✅ a Listening / Thinking / Speaking / Your turn badge (`src/lib/conversation/partnerState.ts`);
     (7) ✅ `ConversationSession.meta` (additive migration) records prompt versions and models
-    (`src/lib/conversation/sessionMeta.ts`).
+    (`src/lib/conversation/sessionMeta.ts`);
+    (8) ✅ local Whisper as the mic fallback when Web Speech cannot work (`src/lib/voice/recordedStt.ts`,
+    `POST /api/stt`), off unless `WHISPER_URL` is set; open: the owner's trial with 10 own recordings.
 - M6 Scenarios + wrap-up.
 
 ## Dev guidelines
@@ -190,6 +194,6 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
   `next build` only type-checks app files (not tests). Type bugs hide otherwise.
 - Every commit message ends with:
   `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`
-- Work happens on a feature branch per milestone, never on `main` - currently `feature/m5c-conversation-quality`.
+- Work happens on a feature branch per milestone, never on `main` (M5d: `feature/m5d-*`).
   `main` holds finished milestones.
 - `ANTHROPIC_API_KEY` must stay **unset** (or Agent SDK bills pay-per-token instead of the Max credit).

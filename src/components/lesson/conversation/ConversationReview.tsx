@@ -11,6 +11,10 @@ import type { ListenHandlers, SttState } from "./useVoice";
 /** The panel's mic, for saying the corrected phrases aloud. */
 export interface ReviewMic {
   listening: boolean;
+  /** The recording is being turned into text (local speech-to-text only). */
+  transcribing?: boolean;
+  /** The mic records first: no live text. */
+  recorded?: boolean;
   hearing: string;
   sttState: SttState;
   start(h: ListenHandlers): void;
@@ -183,7 +187,7 @@ export function ConversationReview({ state, onContinue, speak, mic }: {
                   </span>
                   <span className="text-muted-foreground">{f.explanation}</span>
                   {mic && (
-                    <SayIt phrase={f.corrected} current={micRow === i} listening={mic.listening} hearing={mic.hearing} sttState={mic.sttState}
+                    <SayIt phrase={f.corrected} current={micRow === i} listening={mic.listening} transcribing={mic.transcribing} recorded={mic.recorded} hearing={mic.hearing} sttState={mic.sttState}
                       result={results[i]} onStart={() => sayIt(i, f.corrected)} onStop={mic.stop} />
                   )}
                 </div>

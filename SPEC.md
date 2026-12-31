@@ -513,7 +513,11 @@ The client voice layer is split behind swappable interfaces so services can be r
 
 ### STT (`src/lib/voice/stt.ts`)
 - **Default:** Web Speech API (`webkitSpeechRecognition`, Chrome), `lang: "en-US"`, interim results shown live. **Tap to talk** (M5b): tap the mic to start, tap again to stop; there is no silence auto-stop (a 30 s idle safety stops it, restarts are transparent, and a beep plus "Mic stopped - tap to continue" signal an automatic stop); speech input needs a secure context (HTTPS or localhost) - over plain http the mic is disabled with "Voice input needs HTTPS or localhost"; the transcript lands in the message input, is **editable and never auto-sent**; typing while listening stops the mic and keeps the typed text. Errors (`blocked` / `network` / `failed`) are shown as a hint and are never logged as user errors.
-- The STT layer is a **swappable interface** (`src/lib/voice/stt.ts`) with a single implementation for MVP.
+- The STT layer is a **swappable interface** (`src/lib/voice/stt.ts`). M5d adds a second implementation,
+  `src/lib/voice/recordedStt.ts`: it records up to 60 s, sends a WAV to `POST /api/stt` (a proxy to a local
+  Whisper server, `WHISPER_URL`, loopback only) and gives the text after stop. The panel switches to it for
+  the rest of the mount only when Web Speech is missing or reports a network error and `/api/health` says
+  the server is up. Silence is never sent; audio and transcripts are never stored or logged.
 - **Planned upgrade (out of MVP scope):** a local **faster-whisper** (small/medium) FastAPI service on the GPU for better accent handling, dropped in behind the same interface.
 
 ### TTS

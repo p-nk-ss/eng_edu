@@ -98,6 +98,14 @@ describe("ConversationReview - Say it", () => {
     expect(say("went")).toBeEnabled();
   });
 
+  it("shows that a recorded try is being transcribed and blocks a second start", () => {
+    const m = setup();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Say it/ })[0]);
+    m.set({ transcribing: true, recorded: true });
+    expect(screen.getByText("Transcribing...")).toBeInTheDocument();
+    for (const b of screen.getAllByRole("button", { name: /^Say it/ })) expect(b).toBeDisabled();
+  });
+
   it("only the active row listens", () => {
     const m = setup();
     fireEvent.click(say("went"));

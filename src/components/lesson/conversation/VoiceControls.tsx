@@ -38,11 +38,21 @@ const STT_HINTS: Partial<Record<SttState, string>> = {
   failed: "Speech recognition failed - try again or type",
 };
 
-/** The recognised text so far, shown above the input while the mic is on. */
-export function HearingLine({ text }: { text: string }) {
+/** The recognised text so far, shown above the input while the mic is on; a recorded mic has none yet. */
+export function HearingLine({ text, recorded = false }: { text: string; recorded?: boolean }) {
   return (
     <p aria-live="polite" className="text-sm text-muted-foreground">
-      Hearing: {text || "..."}
+      {recorded ? "Recording - the text appears when you stop" : `Hearing: ${text || "..."}`}
+    </p>
+  );
+}
+
+/** The recording is being turned into text. */
+export function TranscribingLine() {
+  return (
+    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />
+      Transcribing...
     </p>
   );
 }
@@ -133,7 +143,12 @@ const MIC_LINE: Record<SttState, string> = {
 };
 
 /** health (partner line only): undefined while the check runs, null when it failed. */
-export function ServiceIndicators({ health, mode, sttState }: { health: Health | null | undefined; mode: VoiceMode; sttState: SttState }) {
+export function ServiceIndicators({ health, mode, sttState, micSource = "browser" }: {
+  health: Health | null | undefined;
+  mode: VoiceMode;
+  sttState: SttState;
+  micSource?: "browser" | "local";
+}) {
   const partner =
     health === undefined
       ? { icon: CircleHelp, text: "checking..." }
@@ -150,7 +165,7 @@ export function ServiceIndicators({ health, mode, sttState }: { health: Health |
   // Kokoro failure, so the line never claims "browser voice" before that switch has happened.
   else voice = { icon: AudioLines, text: "Kokoro" };
 
-  const mic = { icon: sttState === "ready" ? Mic : MicOff, text: MIC_LINE[sttState] };
+  const mic = { icon: sttState === "ready" ? Mic : MicOff, text: sttState === "ready" && micSource === "local" ? "local" : MIC_LINE[sttState] };
 
   return (
     <div role="status" aria-label="Services" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
