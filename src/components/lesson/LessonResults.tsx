@@ -3,7 +3,7 @@ import { CheckCircle2, Drama, MessageCircle, XCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { PlayerItem, PlayerLesson } from "@/lib/lesson/loadLesson";
 import type { ConversationState } from "@/lib/conversation/session";
-import type { GoalOutcome } from "@/lib/prompts/conversationAnalysis";
+import { GOAL_TEXT } from "@/lib/conversation/scenario";
 import { TYPE_LABELS, viewExcerpt } from "@/lib/lesson/lessonView";
 import { ResultPanel } from "./ResultPanel";
 import type { WrapUpState } from "./useWrapUp";
@@ -38,8 +38,6 @@ export function conversationLine(warmup: PlayerLesson["warmup"] | undefined): st
   const text = warmup?.available ? summary(warmup.state) : null;
   return text && `Conversation: ${text}`;
 }
-
-const GOAL_TEXT: Record<GoalOutcome, string> = { reached: "goal reached", partly: "goal partly reached", missed: "goal not reached" };
 
 /** The same line for the role-play, with the verdict on its goal when there is one. */
 export function scenarioLine(scenario: PlayerLesson["scenario"] | undefined): string | null {

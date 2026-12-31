@@ -201,7 +201,11 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     Start create a new one the same day. No migration. A mistake repeated in a later lesson joins the open
     record of the same topic or word (`src/lib/review/logMistake.ts`). Open: the owner's live check. See
     `docs/superpowers/specs/2026-12-31-m6b-wrap-up-design.md`.
-  - M6c history page - not started.
+  - **M6c** ✅ - `/history`: read-only list of started lessons (`src/lib/history/queries.ts`), newest first,
+    20 per page: date, theme, grammar, score, role-play outcome, summary, what is still open; every action
+    happens on the linked lesson page. No migration. See
+    `docs/superpowers/specs/2026-12-31-m6c-history-design.md`.
+  - **M6 complete** (open: the owner's live checks of M6a and M6b).
 
 ## Dev guidelines
 
