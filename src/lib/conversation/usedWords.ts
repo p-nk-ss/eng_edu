@@ -15,9 +15,11 @@ export interface VocabWord extends TargetWord {
   cefrLevel: string;
 }
 
-/** Words of one sentence, case kept; "part-time" is two words, a trailing 's is dropped. */
-const wordsOf = (s: string): string[] =>
-  (s.replace(/[\u2018\u2019]/g, "'").replace(/-/g, " ").match(/\p{L}[\p{L}\p{N}']*/gu) ?? []).map((w) => w.replace(/'s$/i, "").replace(/'+$/, ""));
+/** Words of one sentence as written; "part-time" is two words. */
+const rawWords = (s: string): string[] => s.replace(/[\u2018\u2019]/g, "'").replace(/-/g, " ").match(/\p{L}[\p{L}\p{N}']*/gu) ?? [];
+const bareWord = (w: string): string => w.replace(/'s$/i, "").replace(/'+$/, "");
+/** The same words without a trailing 's; case kept. */
+const wordsOf = (s: string): string[] => rawWords(s).map(bareWord);
 
 const sentencesOf = (text: string): string[] => text.split(/[.?!]+(?=\s|$)/);
 
@@ -60,12 +62,15 @@ export interface WordRange {
   end: number;
 }
 
-/** "What does X mean?", "What is a X?", "I don't know the word X": talking about a word, not using it. */
-const ASKS_ABOUT_WORD = [
-  /\bwhat(?:'s| is| are| does| do)\b.*\bmean(?:s|ing)?\b/i,
-  /\b(?:the|this|that) word\b/i,
-  /^\W*(?:(?:and|so|but) )?what(?:'s| is| are) (?:an? |the )?[\w'-]+(?: [\w'-]+)?\s*$/i,
-];
+/** Words just before a target word that make the sentence about the word: "what is a X", "explain X". */
+const ASKED_BEFORE =
+  /(?:^| )(?:what(?:'s| is| are)|explain(?: (?:to )?me)?|(?:don't|do not|didn't|can't|not) (?:know|understand|remember)(?: what)?|meaning of|(?:the|this|that) word)(?: an?)?$/;
+
+/** "What does X mean?", "I don't know the word X", a bare "X?": talking about a word, not using it. */
+function asksAbout(before: string, after: string, isQuestion: boolean): boolean {
+  if (!before && !after) return isQuestion;
+  return ASKED_BEFORE.test(before) || (/(?:^| )what (?:does|do|did)(?: an?)?$/.test(before) && /^mean\b/.test(after));
+}
 
 function headwordTests(headword: string, pos?: string | null): ((w: string) => boolean)[][] {
   return headword
@@ -79,21 +84,23 @@ function headwordTests(headword: string, pos?: string | null): ((w: string) => b
     .filter((tests) => tests.length > 0);
 }
 
-/** Where the learner uses the word in a text; sentences that ask about a word do not count. */
+/** Where the learner uses the word in a text; asking about the word is not using it. */
 export function usesOf(word: VocabWord, text: string): WordRange[] {
   const alternatives = headwordTests(word.headword, word.pos);
   const out: WordRange[] = [];
   let offset = 0;
-  for (const sentence of sentencesOf(text.replace(/[\u2018\u2019]/g, "'"))) {
-    const words = wordsOf(sentence);
-    if (!ASKS_ABOUT_WORD.some((re) => re.test(sentence))) {
-      for (const tests of alternatives) {
-        words.forEach((_, i) => {
-          if (i + tests.length <= words.length && tests.every((t, j) => t(words[i + j]))) {
-            out.push({ start: offset + i, end: offset + i + tests.length });
-          }
-        });
-      }
+  // sentences and the punctuation that ends them, alternating
+  const parts = text.split(/([.?!]+)(?=\s|$)/);
+  for (let p = 0; p < parts.length; p += 2) {
+    const raw = rawWords(parts[p]);
+    const words = raw.map(bareWord);
+    const context = (from: number, to?: number) => raw.slice(from, to).join(" ").toLowerCase();
+    for (const tests of alternatives) {
+      words.forEach((_, i) => {
+        const end = i + tests.length;
+        if (end > words.length || !tests.every((t, j) => t(words[i + j]))) return;
+        if (!asksAbout(context(0, i), context(end), (parts[p + 1] ?? "").includes("?"))) out.push({ start: offset + i, end: offset + end });
+      });
     }
     offset += words.length;
   }

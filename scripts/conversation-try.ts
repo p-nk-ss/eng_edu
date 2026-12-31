@@ -24,9 +24,16 @@ const SYNTHETIC = {
   intro: "Let's talk about your work. What does a typical day look like for you?",
   grammarId: "g1",
   grammarTitle: "Past Perfect (had done)",
-  reviewGrammarTitle: "Articles (a, an, the)",
   vocab: ["deadline", "colleague"],
 } as const;
+
+/** Real, conspicuous topic titles: if the partner drills the due structure, it shows. One per run. */
+const DUE_TITLES = [
+  "Third Conditional (If + past perfect, would have + past participle)",
+  "Used to (past habits)",
+  "Reported Speech with Tell",
+];
+const dueTitle = DUE_TITLES[Math.floor(Math.random() * DUE_TITLES.length)];
 
 type TurnRole = "partner" | "learner";
 interface Turn {
@@ -104,6 +111,7 @@ async function main() {
   const { lastTwoPartnerTurnsAsked, MIN_TURNS_FOR_REVIEW, shouldWrapUp } = await import("../src/lib/conversation/rules");
 
   const turns: Turn[] = [{ id: "t1", role: "partner", text: SYNTHETIC.intro }];
+  console.log(`Due structure in the background: ${dueTitle}\n`);
   console.log(`Partner: ${SYNTHETIC.intro}\n`);
   console.log(`(up to ${MAX_SCRIPT_TURNS} learner turns - type /end to stop early)\n`);
 
@@ -138,7 +146,7 @@ async function main() {
         theme: SYNTHETIC.theme,
         intro: SYNTHETIC.intro,
         grammar: { title: SYNTHETIC.grammarTitle },
-        reviewGrammar: { title: SYNTHETIC.reviewGrammarTitle },
+        reviewGrammar: { title: dueTitle },
         noQuestion: lastTwoPartnerTurnsAsked(turns),
         vocab: [...SYNTHETIC.vocab],
         wrapUp: shouldWrapUp(learnerTurns),

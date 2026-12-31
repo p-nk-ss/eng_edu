@@ -46,9 +46,17 @@ describe("usesHeadword", () => {
 });
 
 describe("usedTargetWords", () => {
-  it.each(["What does deadline mean?", "I don't know the word deadline.", "What is a deadline?", "what's the meaning of deadline"])(
+  it.each([
+    "What does deadline mean?", "I don't know the word deadline.", "What is a deadline?", "what's the meaning of deadline",
+    "Sorry, what is a deadline?", "Can you explain deadline?", "Deadline? What is it?", "What does it mean? Deadline?",
+    "I don't understand deadline", "sorry what is a deadline I don't know it", "I don\u2019t know what a deadline is", "what's deadline",
+  ])(
     "asking about a word is not using it: %s",
     (text) => expect(usedTargetWords([{ id: "v", headword: "deadline", pos: "noun", cefrLevel: "B1" }], [text])).toEqual([]),
+  );
+  it.each(["What is the deadline for this?", "what do you mean I think the deadline is on Friday", "What is your deadline?", "I don't know the deadline yet", "What do deadlines do to people?"])(
+    "a real use inside a question counts: %s",
+    (text) => expect(usedTargetWords([{ id: "v", headword: "deadline", pos: "noun", cefrLevel: "B1" }], [text])).toHaveLength(1),
   );
   it("a normal sentence next to such a question still counts", () => {
     const v = { id: "v", headword: "deadline", pos: "noun", cefrLevel: "B1" };
