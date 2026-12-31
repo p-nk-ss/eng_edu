@@ -15,10 +15,10 @@ take away, and gives the next lesson something to build on.
    call writes the summary. *(call: a button, not automatic - otherwise a role-play played after the
    results opened would be missing.)*
 2. The summary: **What went well** (0-2), **Keep working on** (0-3), **Words** (computed by code:
-   used well / practise again / not used yet) and **For the next lesson** (1-3 notes).
+   used well / practise again / used / not used yet) and **For the next lesson** (1-3 notes).
 3. The notes say *how* to practise ("more questions", "a scene where they have to disagree"). Theme and
    grammar of the next lesson are still chosen by code; the notes must not name others.
-4. The next generation gets the notes of the newest completed lesson and the summaries of the last three.
+4. The next generation gets the notes of the last started lesson (none when it was not finished) and the summaries of the last three.
 5. Claude unavailable: the lesson stays finished, the screen says so and offers **Try again**, also
    after a reload. The learner is never blocked.
 6. Finishing twice returns the stored summary: no second call.

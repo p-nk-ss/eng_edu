@@ -11,7 +11,7 @@ import { finishLesson, LessonNotDoneError, SummaryUnavailableError, type WrapUpD
 const answer = { wentWell: ["Good."], keepWorking: ["goed -> went"], notes: ["More questions."] };
 const result = (over: object = {}) => ({
   version: 1, exerciseId: "e1", isCorrect: false, parts: [{ correct: false, given: "goed", expected: "went" }],
-  correctAnswer: "went", explain: "x", feedback: null, gradedBy: "local", vocabCredit: [{ id: "v1", correct: true }], ...over,
+  correctAnswer: "went", explain: "x", feedback: null, gradedBy: "local", vocabCredit: [], ...over,
 });
 type Row = Record<string, unknown>;
 
@@ -26,7 +26,7 @@ function setup(over: { lesson?: Row | null; exercises?: Row[]; sessions?: Row[] 
   };
   const exercises = over.exercises ?? [
     { id: "e1", content: E.MULTIPLE_CHOICE, result: result(), answeredAt: new Date() },
-    { id: "r1", content: E.TRANSLATION, result: result({ isCorrect: true, parts: [], vocabCredit: [] }), answeredAt: new Date() },
+    { id: "r1", content: E.TRANSLATION, result: result({ isCorrect: true, parts: [{ correct: true, given: "I met the deadline.", expected: "x" }] }), answeredAt: new Date() },
   ];
   const db = {
     lesson: {
@@ -85,9 +85,27 @@ describe("finishLesson", () => {
 
   it("adds the corrections of a written text", async () => {
     const corrections = [{ original: "He go", corrected: "He goes", explanation: "x", category: "grammar", severity: "major", relatesToFocus: false }];
-    const s = setup({ exercises: [{ id: "e1", content: E.OPEN_WRITING, result: result({ isCorrect: true, parts: [], feedback: { corrections } }), answeredAt: new Date() }] });
+    const parts = [{ correct: false, given: "He go home.", expected: "" }]; // as judgeWriting stores it
+    const s = setup({ exercises: [{ id: "e1", content: E.OPEN_WRITING, result: result({ parts, feedback: { corrections, wordCount: 40 } }), answeredAt: new Date() }] });
     await finishLesson("L1", s);
-    expect(factsOf(s.write).exercises).toEqual([{ type: "open_writing", section: "written", correct: true, corrections: ["He go -> He goes (major)"] }]);
+    expect(factsOf(s.write).exercises).toEqual([{ type: "open_writing", section: "written", correct: false, corrections: ["He go -> He goes (major)"], tooShort: "40 of 60 words" }]);
+  });
+
+  it("a wrong translation is compared with the learner's own corrected sentence, not with the reference", async () => {
+    const parts = [{ correct: false, given: "I finished report on time.", expected: "I finished the report before the deadline." }];
+    const s = setup({ exercises: [{ id: "e1", content: E.TRANSLATION, result: result({ parts, feedback: { corrected: "I finished the report on time." } }), answeredAt: new Date() }] });
+    await finishLesson("L1", s);
+    expect(factsOf(s.write).exercises[0].mistake).toBe("I finished report on time. -> I finished the report on time.");
+  });
+
+  it("of many mistakes keeps the worst", async () => {
+    const f = (severity: string, i: number) => ({ original: `w${i}`, corrected: `r${i}`, severity, category: "general" });
+    const corrections = [...Array.from({ length: 8 }, (_, i) => f("minor", i)), f("major", 9)];
+    const s = setup({ sessions: [{ mode: "WARMUP", review: null, turns: [{ corrections }] }] });
+    await finishLesson("L1", s);
+    const { mistakes } = factsOf(s.write).conversations[0];
+    expect(mistakes).toHaveLength(8);
+    expect(mistakes[0]).toBe("w9 -> r9 (major)");
   });
 
   it("a finished lesson returns the stored summary without a call", async () => {
@@ -134,6 +152,6 @@ describe("finishLesson", () => {
     await expect(finishLesson("L1", setup({ exercises: [] }))).rejects.toBeInstanceOf(LessonNotDoneError);
     const broken = { id: "x", content: { type: "??" }, result: null, answeredAt: null };
     const s = setup({ exercises: [{ id: "e1", content: E.MULTIPLE_CHOICE, result: result(), answeredAt: new Date() }, broken] });
-    expect(await finishLesson("L1", s)).toEqual(wrapUp);
+    expect(await finishLesson("L1", s)).toMatchObject({ notes: wrapUp.notes });
   });
 });

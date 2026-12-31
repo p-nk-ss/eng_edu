@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, Loader2, RotateCcw } from "lucide-react";
+import { Check, CheckCircle2, Circle, Loader2, RotateCcw } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import type { WrapUp as WrapUpData } from "@/lib/lesson/wrapUpText";
 import type { WordOutcome } from "@/lib/prompts/lessonSummary";
@@ -7,6 +7,7 @@ import type { WrapUpState } from "./useWrapUp";
 const WORD: Record<WordOutcome["outcome"], { text: string; Icon: typeof Circle; color: string }> = {
   good: { text: "used well", Icon: CheckCircle2, color: "text-success" },
   again: { text: "practise again", Icon: RotateCcw, color: "text-warning" },
+  used: { text: "used", Icon: Check, color: "text-muted-foreground" },
   unused: { text: "not used yet", Icon: Circle, color: "text-muted-foreground" },
 };
 
@@ -55,12 +56,13 @@ export function WrapUp({ state, scenePending = false }: {
 }) {
   const { finished, data, status, finish } = state;
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const waited = useRef(false);
 
-  // The button the learner pressed is gone when the summary arrives: move the focus to it.
+  // The pressed button is gone while waiting: give the focus to what replaced it, unless the learner moved on.
   useEffect(() => {
     if (status === "loading") waited.current = true;
-    else if (data && waited.current) headingRef.current?.focus();
+    else if (waited.current && (document.activeElement ?? document.body) === document.body) (headingRef.current ?? retryRef.current)?.focus();
   }, [status, data]);
 
   if (data) {
@@ -86,7 +88,9 @@ export function WrapUp({ state, scenePending = false }: {
   }
 
   const failed = finished || status === "error";
-  const message = finished ? "The lesson is finished, but the summary could not be written." : "Couldn't finish the lesson right now.";
+  const message = !finished
+    ? "Couldn't finish the lesson right now."
+    : `The lesson is finished, but the summary ${status === "error" ? "could not be written" : "is not written yet"}.`;
   return (
     <div className={box}>
       {failed ? (
@@ -97,7 +101,7 @@ export function WrapUp({ state, scenePending = false }: {
           {scenePending && " Play the role-play first if you want it in the summary."}
         </p>
       )}
-      <button type="button" onClick={finish}
+      <button ref={retryRef} type="button" onClick={finish}
         className="min-h-11 self-start rounded-xl bg-primary px-5 py-3 font-display font-bold text-on-primary hover:opacity-90">
         {failed ? "Try again" : "Finish lesson"}
       </button>

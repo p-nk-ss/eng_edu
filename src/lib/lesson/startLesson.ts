@@ -88,10 +88,16 @@ async function runStartLesson(deps: { db?: StartLessonDb; generation: Generation
     where: { status: "COMPLETED" },
     orderBy: [{ date: "desc" }, { id: "desc" }],
     take: SUMMARY_HISTORY,
-    select: { summary: true, nextPlan: true },
+    select: { summary: true },
   });
   const summaries = recent.flatMap((l) => parseSummary(l.summary) ?? []).map(summaryText);
-  const notes = parseNotes(recent[0]?.nextPlan ?? null); // only the newest lesson's: older ones were already used
+  // The notes of the last started lesson only; when it was never finished there are none: older ones were already used.
+  const last = await db.lesson.findFirst({
+    where: { status: { in: ["IN_PROGRESS", "COMPLETED"] } },
+    orderBy: [{ date: "desc" }, { id: "desc" }],
+    select: { nextPlan: true },
+  });
+  const notes = parseNotes(last?.nextPlan ?? null);
 
   const review = await reviewItemsFor(db, inputs.dueErrors);
   const draft = await generateLesson(toGenerationInputs(inputs, mix, summaries, review, notes), deps.generation);

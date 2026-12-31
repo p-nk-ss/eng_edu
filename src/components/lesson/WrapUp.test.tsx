@@ -6,7 +6,7 @@ import { WrapUp } from "./WrapUp";
 const data: WrapUpData = {
   summary: { version: 1, wentWell: ["You used deadline."], keepWorking: ["goed -> went"] },
   notes: ["More questions."],
-  words: [{ headword: "deadline", outcome: "good" }, { headword: "fee", outcome: "again" }, { headword: "colleague", outcome: "unused" }],
+  words: [{ headword: "deadline", outcome: "good" }, { headword: "fee", outcome: "again" }, { headword: "colleague", outcome: "unused" }, { headword: "salary", outcome: "used" }],
 };
 const show = (d: WrapUpData) => render(<WrapUp state={{ finished: true, data: d, status: "idle", finish: vi.fn() }} />);
 
@@ -17,6 +17,7 @@ describe("WrapUp", () => {
     expect(screen.getByText("deadline").closest("li")).toHaveTextContent("deadlineused well");
     expect(screen.getByText("fee").closest("li")).toHaveTextContent("feepractise again");
     expect(screen.getByText("colleague").closest("li")).toHaveTextContent("colleaguenot used yet");
+    expect(screen.getByText("salary").closest("li")).toHaveTextContent("salaryused");
   });
 
   it("leaves out empty parts", () => {

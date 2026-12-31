@@ -27,8 +27,9 @@ const completed = (went: string, notes: string[]) => ({
   summary: JSON.stringify({ version: 1, wentWell: [went], keepWorking: [] }), nextPlan: JSON.stringify(notes),
 });
 
-function fakeDb(existing: unknown, opts: { grammarTopics?: unknown[]; recent?: unknown[] } = {}) {
-  const findFirst = vi.fn().mockResolvedValue(existing);
+function fakeDb(existing: unknown, opts: { grammarTopics?: unknown[]; recent?: unknown[]; last?: unknown } = {}) {
+  // 1st: the resumable lesson; 2nd: the last started one
+  const findFirst = vi.fn().mockResolvedValueOnce(existing).mockResolvedValue(opts.last === undefined ? { nextPlan: JSON.stringify(["Ask more questions."]) } : opts.last);
   const count = vi.fn().mockResolvedValue(2);
   const findMany = vi.fn().mockResolvedValue(opts.recent ?? [completed("Second.", ["Ask more questions."]), completed("First.", ["Old note."])]);
   const grammarTopicFindMany = vi.fn().mockResolvedValue(opts.grammarTopics ?? []);
@@ -77,7 +78,9 @@ describe("startLesson", () => {
     expect(genInputs.mix).toContain("OPEN_WRITING"); // 2 existing lessons -> lesson 3
     expect(genInputs.grammar).toMatchObject({ id: "g1", title: "Past Perfect (had done)" });
     expect(genInputs.summaries).toEqual(["Went well: Second.", "Went well: First."]);
-    expect(genInputs.notes).toEqual(["Ask more questions."]); // only the newest lesson's
+    expect(genInputs.notes).toEqual(["Ask more questions."]);
+    // of the last lesson that was started, finished or not: older notes were already used
+    expect(f.findFirst.mock.calls[1][0].where).toEqual({ status: { in: ["IN_PROGRESS", "COMPLETED"] } });
     expect(vi.mocked(generateLesson).mock.calls[0][1]).toBe(generation);
 
     expect(f.findMany.mock.calls[0][0]).toMatchObject({ where: { status: "COMPLETED" }, take: 3 });
@@ -87,8 +90,8 @@ describe("startLesson", () => {
     expect(createArgs[4]).toBe(now);
   });
 
-  it("unreadable summaries and notes, or a newest lesson without them, never break the start", async () => {
-    const f = fakeDb(null, { recent: [{ summary: null, nextPlan: null }, { summary: "plain text", nextPlan: "{" }, completed("First.", ["Old note."])] });
+  it.each([[null], [{ nextPlan: null }], [{ nextPlan: "{" }]])("unreadable summaries and last lesson %j never break the start", async (last) => {
+    const f = fakeDb(null, { last, recent: [{ summary: null, nextPlan: null }, { summary: "plain text", nextPlan: "{" }, completed("First.", ["Old note."])] });
     await startLesson({ db: f.db, generation, now });
     expect(vi.mocked(generateLesson).mock.calls[0][0]).toMatchObject({ summaries: ["Went well: First."], notes: [] });
   });
@@ -110,7 +113,7 @@ describe("startLesson", () => {
     const [r1, r2] = await Promise.all([p1, p2]);
 
     expect(generateLesson).toHaveBeenCalledTimes(1);
-    expect(f.findFirst).toHaveBeenCalledTimes(1);
+    expect(f.findFirst).toHaveBeenCalledTimes(2); // two per start
     expect(r1).toEqual(r2);
     expect(r1).toEqual({ lessonId: "L9", reused: false, attempts: 1, drops: 0 });
   });
@@ -120,7 +123,7 @@ describe("startLesson", () => {
     await startLesson({ db: f.db, generation, now });
     await startLesson({ db: f.db, generation, now });
     expect(generateLesson).toHaveBeenCalledTimes(2);
-    expect(f.findFirst).toHaveBeenCalledTimes(2);
+    expect(f.findFirst).toHaveBeenCalledTimes(4); // two per start
   });
 
   it("starts fresh after the in-flight call settles - failure then a new call also clears it", async () => {

@@ -196,7 +196,7 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
   - **M6b** ✅ - wrap-up: "Finish lesson" on the results screen (`POST /api/lesson/complete`,
     `src/lib/lesson/wrapUp.ts`) marks the lesson `COMPLETED`, then one Claude call (role `lesson_summary`)
     writes the summary (`Lesson.summary`, JSON) and 1-3 notes for the next lesson (`Lesson.nextPlan`, JSON
-    array); generation reads the newest completed lesson's notes and the last three summaries; theme and
+    array); generation reads the last started lesson's notes and the last three summaries; theme and
     grammar stay with the code; Claude down = finished without a summary, "Try again"; a finished lesson lets
     Start create a new one the same day. No migration. A mistake repeated in a later lesson joins the open
     record of the same topic or word (`src/lib/review/logMistake.ts`). Open: the owner's live check. See

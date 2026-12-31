@@ -517,7 +517,11 @@ describe("LessonPlayer / wrap-up", () => {
     words: [{ headword: "deadline", outcome: "good" as const }],
   };
   const done = (over: Partial<PlayerLesson> = {}): PlayerLesson => ({ ...lesson([grade("e1", true), grade("e2", true)]), ...over });
-  const finish = () => fireEvent.click(screen.getByRole("button", { name: "Finish lesson" }));
+  const finish = () => {
+    const button = screen.getByRole("button", { name: "Finish lesson" });
+    button.focus(); // as a real click does
+    fireEvent.click(button);
+  };
 
   it("Finish lesson posts the lesson, shows progress, then the summary with its heading focused", async () => {
     let respond!: (r: Response) => void;
@@ -534,6 +538,18 @@ describe("LessonPlayer / wrap-up", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Your summary" }));
   });
 
+  it("the summary does not take the focus from a control the learner moved to", async () => {
+    let respond!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (respond = r))));
+    render(<LessonPlayer lesson={done()} />);
+    finish();
+    const back = screen.getByRole("link", { name: "Back to dashboard" });
+    back.focus();
+    respond(ok(data));
+    await screen.findByText("You used deadline.");
+    expect(document.activeElement).toBe(back);
+  });
+
   it("502: the lesson is finished, and Try again writes the summary", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response("{}", { status: 502 })).mockResolvedValueOnce(ok(data));
     vi.stubGlobal("fetch", fetchMock);
@@ -541,6 +557,7 @@ describe("LessonPlayer / wrap-up", () => {
     finish();
     expect(await screen.findByRole("alert")).toHaveTextContent("The lesson is finished, but the summary could not be written.");
     expect(screen.getByRole("heading", { name: "Lesson complete" })).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Try again" }));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("More questions.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -563,7 +580,7 @@ describe("LessonPlayer / wrap-up", () => {
     expect(screen.queryByRole("button", { name: "Finish lesson" })).not.toBeInTheDocument();
     unmount();
     render(<LessonPlayer lesson={done({ wrapUp: { finished: true, data: null } })} />);
-    expect(screen.getByText(/summary could not be written/)).toBeInTheDocument();
+    expect(screen.getByText(/summary is not written yet/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 

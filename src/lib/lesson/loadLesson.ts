@@ -7,7 +7,7 @@ import { prisma } from "../db";
 import type { GradeResult } from "../grading/types";
 import type { LessonPlan } from "./createLesson";
 import { parseExercise } from "./exerciseSchemas";
-import { parseNotes, parseSummary, wordOutcomes, type WrapUp } from "./wrapUpText";
+import { parseNotes, parseSummary, wordOutcomes, type GradedExercise, type WrapUp } from "./wrapUpText";
 import { toExerciseView, type ExerciseView } from "./lessonView";
 
 export type PlayerLessonDb = Pick<
@@ -74,10 +74,13 @@ export async function loadLessonForPlayer(id: string, db: PlayerLessonDb = prism
   ];
 
   const items: PlayerItem[] = [];
+  const graded: GradedExercise[] = [];
   for (const { row: r, section } of ordered) {
     const parsed = parseExercise(r.content);
     if (!parsed.ok) continue;
-    items.push({ view: toExerciseView(r.id, parsed.content), result: r.answeredAt ? (r.result as unknown as GradeResult) : null, section });
+    const result = r.answeredAt ? (r.result as unknown as GradeResult) : null;
+    items.push({ view: toExerciseView(r.id, parsed.content), result, section });
+    graded.push({ content: parsed.content, result });
   }
 
   const topicId = plan?.meta?.grammarTopicId ?? null;
@@ -131,7 +134,7 @@ export async function loadLessonForPlayer(id: string, db: PlayerLessonDb = prism
       data: summary && {
         summary,
         notes: parseNotes(lesson.nextPlan),
-        words: wordOutcomes(words, items.map((i) => i.result), [warmupState.review, scenarioState.review]),
+        words: wordOutcomes(words, graded, [warmupState.review, scenarioState.review]),
       },
     },
     themeLabel,

@@ -25,6 +25,7 @@ describe("lessonSummaryPrompt", () => {
     expect(system).toMatch(/only the facts/i);
     expect(system).toMatch(/never name another theme or grammar topic/i);
     expect(system).toMatch(/ONLY a JSON object/);
+    expect(system).not.toMatch(/where they /); // the learner reads the notes too
   });
 });
 

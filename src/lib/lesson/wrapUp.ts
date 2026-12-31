@@ -10,7 +10,7 @@ import type { CompleteArgs } from "../llm/types";
 import type { ConversationFinding } from "../prompts/conversationAnalysis";
 import { lessonSummaryPrompt, lessonSummarySchema, type LessonFacts, type LessonSummaryAnswer, type WordOutcome } from "../prompts/lessonSummary";
 import type { LessonPlan } from "./createLesson";
-import { parseExercise } from "./exerciseSchemas";
+import { parseExercise, type ExerciseContent } from "./exerciseSchemas";
 import { parseNotes, parseSummary, wordOutcomes, type LessonSummary, type WrapUp } from "./wrapUpText";
 
 export type WrapUpDb = Pick<PrismaClient, "lesson" | "exercise" | "conversationSession" | "profile" | "grammarTopic" | "vocabItem">;
@@ -37,8 +37,11 @@ export interface WrapUpDeps {
 
 const MAX_MISTAKES = 8; // per text or conversation
 
+const RANK = { major: 0, moderate: 1, minor: 2 };
+
+/** The worst first, so that the limit cuts the slips. */
 const mistakeLines = (found: Pick<ConversationFinding, "original" | "corrected" | "severity">[]): string[] =>
-  found.slice(0, MAX_MISTAKES).map((f) => `${clip(`${f.original} -> ${f.corrected}`)} (${f.severity})`);
+  [...found].sort((a, b) => RANK[a.severity] - RANK[b.severity]).slice(0, MAX_MISTAKES).map((f) => `${clip(`${f.original} -> ${f.corrected}`)} (${f.severity})`);
 
 function loadLesson(db: WrapUpDb, id: string) {
   return db.lesson.findUnique({ where: { id }, select: { id: true, theme: true, plan: true, summary: true, nextPlan: true } });
@@ -96,27 +99,41 @@ async function run(lessonId: string, deps: WrapUpDeps): Promise<WrapUp> {
 
 type LessonRow = NonNullable<Awaited<ReturnType<typeof loadLesson>>>;
 
+/** What went wrong in one answered exercise, for the model. */
+function mistakeFacts(content: ExerciseContent, result: GradeResult | null): Partial<LessonFacts["exercises"][number]> {
+  if (!result) return {};
+  if (content.type === "open_writing") {
+    const corrections = mistakeLines(result.feedback?.corrections ?? []);
+    const count = result.feedback?.wordCount;
+    return {
+      ...(corrections.length ? { corrections } : {}),
+      ...(count !== undefined && count < content.minWords ? { tooShort: `${count} of ${content.minWords} words` } : {}),
+    };
+  }
+  if (result.isCorrect) return {};
+  const corrected = content.type === "translation" ? result.feedback?.corrected : undefined;
+  const mistake = corrected ? clip(`${result.parts[0]?.given ?? ""} -> ${corrected}`) : answerExample(result);
+  return mistake ? { mistake } : {};
+}
+
 /** Sequential queries (single pg connection). Throws LessonNotDoneError while a playable exercise is open. */
 async function lessonFacts(db: WrapUpDb, lesson: LessonRow): Promise<LessonFacts & { words: WordOutcome[] }> {
   const plan = lesson.plan as unknown as Partial<LessonPlan> | null;
   const rows = await db.exercise.findMany({ where: { lessonId: lesson.id }, orderBy: { id: "asc" }, select: { id: true, content: true, result: true, answeredAt: true } });
   const playable = rows.flatMap((r) => {
     const parsed = parseExercise(r.content);
-    return parsed.ok ? [{ ...r, type: parsed.content.type, result: r.result as unknown as GradeResult | null }] : [];
+    return parsed.ok ? [{ ...r, content: parsed.content, result: r.result as unknown as GradeResult | null }] : [];
   });
   if (playable.length === 0 || playable.some((r) => r.answeredAt === null)) throw new LessonNotDoneError(lesson.id);
 
   const reviewIds = plan?.sections?.review?.exerciseIds ?? [];
   const isReview = (r: { id: string }) => reviewIds.includes(r.id);
-  const exercises = [...playable.filter(isReview), ...playable.filter((r) => !isReview(r))].map((r) => {
-    const correct = r.result?.isCorrect === true;
-    const mistake = !correct && r.result ? answerExample(r.result) : "";
-    const corrections = mistakeLines(r.result?.feedback?.corrections ?? []);
-    return {
-      type: r.type, section: isReview(r) ? ("review" as const) : ("written" as const), correct,
-      ...(mistake ? { mistake } : {}), ...(corrections.length ? { corrections } : {}),
-    };
-  });
+  const exercises = [...playable.filter(isReview), ...playable.filter((r) => !isReview(r))].map((r) => ({
+    type: r.content.type,
+    section: isReview(r) ? ("review" as const) : ("written" as const),
+    correct: r.result?.isCorrect === true,
+    ...mistakeFacts(r.content, r.result),
+  }));
 
   const sessions = await db.conversationSession.findMany({
     where: { lessonId: lesson.id, status: "ANALYZED" },
@@ -148,6 +165,6 @@ async function lessonFacts(db: WrapUpDb, lesson: LessonRow): Promise<LessonFacts
     grammar: topic ? (topic.title ?? topic.name) : null,
     exercises,
     conversations,
-    words: wordOutcomes(vocab, playable.map((r) => r.result), sessions.map((s) => s.review)),
+    words: wordOutcomes(vocab, playable, sessions.map((s) => s.review)),
   };
 }

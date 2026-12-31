@@ -59,7 +59,7 @@ describe("loadLessonForPlayer", () => {
     const load = async (over: object) =>
       (await loadLessonForPlayer("L1", fakeDb({
         lesson: { id: "L1", theme: null, plan: plan(["e1"], null, ["v1"]), date: lessonDate, status: "IN_PROGRESS", summary: null, nextPlan: null, ...over },
-        exercises: [{ id: "e1", content: E.MULTIPLE_CHOICE, result: { vocabCredit: [{ id: "v1", correct: true }] }, answeredAt: new Date() }],
+        exercises: [{ id: "e1", content: E.TRANSLATION, result: { isCorrect: true, parts: [{ correct: true, given: "The deadline.", expected: "x" }] }, answeredAt: new Date() }],
         vocab: [{ id: "v1", headword: "deadline" }],
       })))?.wrapUp;
     const summary = { version: 1, wentWell: ["Good."], keepWorking: [] };
