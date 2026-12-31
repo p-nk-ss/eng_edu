@@ -49,14 +49,14 @@ Each item is independently shippable and has its own plan in `docs/superpowers/p
 - Each row of "Your sentences, fixed" gets a "Say it" button. The learner says the corrected words;
   the app shows "Got it" or `Heard: "<text>" - try again`.
 - Local text comparison only, no LLM: punctuation and case ignored, common contractions and the
-  numbers 0-20 made equal, extra words around the target allowed.
+  numbers 0-100 made equal, "he/she" accepts either word, extra words around the target allowed.
 - This checks words, **not pronunciation**; the UI never says otherwise.
 - Optional, never blocks Continue, stores nothing and never changes an `ErrorRecord`.
 - The mic stops by itself once the target is heard in the live text (a recogniser without live text,
   item 8, needs a tap). One row records at a time.
 - Hidden when speech input is unavailable. Not offered mid-conversation: it would break the flow.
-- Voice is also enabled when the page opens on an already analysed conversation (today the "Hear"
-  button there has no player behind it).
+- The lesson player does not show a finished conversation again after a reload (M5c rule), so neither
+  the review nor "Say it" is available then.
 
 ### 3. "What went well" in the review
 

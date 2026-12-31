@@ -73,8 +73,9 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   /** Test seam: fake player / speech input / health check. Defaults create the real ones. */
   voice?: VoiceDeps;
 }) {
-  // voice for a conversation that can still be used and for its review (not skipped / unavailable on mount)
-  const v = useVoice(voice, initial.status === null || initial.status === "ACTIVE" || initial.status === "ANALYZED");
+  // voice only for a conversation that can still be used (not analysed / skipped / unavailable on
+  // mount); it stays on for the review that follows in the same mount
+  const v = useVoice(voice, initial.status === null || initial.status === "ACTIVE");
   const c = useConversation(lessonId, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply, onQuickFix: v.speakQuickFix });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);

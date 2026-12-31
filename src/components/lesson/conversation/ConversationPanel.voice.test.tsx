@@ -461,6 +461,7 @@ describe("ConversationPanel voice", () => {
   });
 
   it.each([
+    ["analysed", { status: "ANALYZED", turns: turnsWith(1), review: { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 0 } }],
     ["skipped", { status: "SKIPPED", turns: turnsWith(1), review: null }],
     ["unavailable", { status: "UNAVAILABLE", turns: [], review: null }],
   ] as const)("no voice setup and no health fetch for a %s session", async (_name, initial) => {
@@ -485,9 +486,17 @@ describe("ConversationPanel voice in a finished review", () => {
     review: { topIssues: [], counts: { minor: 0, moderate: 0, major: 1 }, errorsAdded: 1 },
   };
 
-  it("Hear and Say it work after a reload", () => {
+  /** The learner finishes a conversation in this mount; the server answers with the review. */
+  async function finishInto(f: ReturnType<typeof fakes>) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(reviewed)));
+    render(<ConversationPanel lessonId="L1" initial={active(3)} onDone={() => {}} voice={f.voice} />);
+    fireEvent.click(screen.getByRole("button", { name: /Finish/ }));
+    await screen.findByText("Conversation review");
+  }
+
+  it("Say it starts the mic right after Hear and marks the phrase", async () => {
     const f = fakes();
-    render(<ConversationPanel lessonId="L1" initial={reviewed} onDone={() => {}} voice={f.voice} />);
+    await finishInto(f);
     fireEvent.click(screen.getByRole("button", { name: "Hear the corrected version: went" }));
     expect(f.player.speakAll).toHaveBeenCalledWith("went");
 
@@ -500,9 +509,9 @@ describe("ConversationPanel voice in a finished review", () => {
     expect(screen.getByRole("button", { name: "Say it: went" })).toBeEnabled();
   });
 
-  it("no Say it when speech input cannot work here; Hear stays", () => {
+  it("no Say it when speech input cannot work here; Hear stays", async () => {
     const f = fakes({ supported: false, reason: "missing" });
-    render(<ConversationPanel lessonId="L1" initial={reviewed} onDone={() => {}} voice={f.voice} />);
+    await finishInto(f);
     expect(screen.queryByRole("button", { name: /^Say it/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hear the corrected version: went" })).toBeInTheDocument();
   });
