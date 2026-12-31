@@ -1,8 +1,9 @@
 "use client";
 
-import { Lightbulb, Loader2, RotateCcw, Send, WifiOff } from "lucide-react";
+import { Lightbulb, Loader2, RotateCcw, Send, Target, WifiOff } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { partnerState } from "@/lib/conversation/partnerState";
+import type { ScenarioBrief } from "@/lib/conversation/scenario";
 import type { ConversationState } from "@/lib/conversation/session";
 import type { QuickFix } from "@/lib/prompts/quickFix";
 import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS, type ConversationMode } from "@/lib/conversation/rules";
@@ -67,9 +68,11 @@ function Bubble({ role, children, onReplay, replayDisabled, quickFix }: {
   );
 }
 
-export function ConversationPanel({ lessonId, mode, initial, onDone, voice }: {
+export function ConversationPanel({ lessonId, mode, scenario, initial, onDone, voice }: {
   lessonId: string;
   mode: ConversationMode;
+  /** The scene of a role-play. */
+  scenario?: ScenarioBrief;
   initial: ConversationState;
   onDone: () => void;
   /** Test seam: fake player / speech input / health check. Defaults create the real ones. */
@@ -136,7 +139,7 @@ export function ConversationPanel({ lessonId, mode, initial, onDone, voice }: {
     const mic = sttUnavailable(v.sttState)
       ? undefined
       : { listening: v.listening, transcribing: v.transcribing, recorded: v.micSource === "local", hearing: v.hearing, sttState: v.sttState, start: v.startListening, stop: v.stopListening };
-    return <ConversationReview state={c.reviewState} onContinue={onDone} speak={v.replay} mic={mic} />;
+    return <ConversationReview state={c.reviewState} scenario={scenario} onContinue={onDone} speak={v.replay} mic={mic} />;
   }
   if (c.phase === "done") return null;
 
@@ -179,7 +182,7 @@ export function ConversationPanel({ lessonId, mode, initial, onDone, voice }: {
   return (
     <section className="flex flex-col gap-4 rounded-card border border-border bg-surface p-5 shadow-sm">
       <header className="flex items-baseline justify-between gap-3">
-        <h2 className="font-display text-xl font-bold">Warm-up conversation</h2>
+        <h2 className="font-display text-xl font-bold">{scenario ? scenario.title : "Warm-up conversation"}</h2>
         <p className="text-sm tabular-nums text-muted-foreground">
           <span className="sr-only">Your messages: </span>
           <span>{c.learnerTurns} of {TARGET_TURNS}</span>
@@ -194,6 +197,17 @@ export function ConversationPanel({ lessonId, mode, initial, onDone, voice }: {
           <SoundToggle muted={v.muted} onToggle={v.toggleMuted} />
         </div>
       </div>
+
+      {scenario && (
+        <div className="flex flex-col gap-1 rounded-xl bg-surface-2 p-3 text-sm">
+          <p className="text-muted-foreground">{scenario.role}</p>
+          <p className="flex items-start gap-2 font-semibold">
+            <Target size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden />
+            <span className="sr-only">Your goal: </span>
+            <span>{scenario.goal}</span>
+          </p>
+        </div>
+      )}
 
       {c.phase === "starting" && (
         <p role="status" className="flex items-center gap-2 text-muted-foreground">
@@ -236,7 +250,7 @@ export function ConversationPanel({ lessonId, mode, initial, onDone, voice }: {
           <WifiOff size={18} className="shrink-0 text-danger" aria-hidden />
           <div className="flex flex-1 flex-col">
             <p className="font-semibold">Conversation partner is offline</p>
-            <p className="text-sm text-muted-foreground">Your message is kept. Try again, or skip the conversation.</p>
+            <p className="text-sm text-muted-foreground">Your message is kept. Try again, or skip this part.</p>
           </div>
           <button type="button" onClick={send} disabled={c.streaming || !c.draft.trim()} className={SECONDARY_BTN}>
             Try again
@@ -280,7 +294,7 @@ export function ConversationPanel({ lessonId, mode, initial, onDone, voice }: {
       <div className="flex flex-wrap justify-end gap-3">
         <button type="button" onClick={skip} disabled={c.skipping || c.phase === "starting"}
           className="min-h-11 rounded-xl px-4 py-3 font-display font-bold text-muted-foreground enabled:hover:text-foreground disabled:opacity-40">
-          Skip conversation
+          {scenario ? "Skip role-play" : "Skip conversation"}
         </button>
         <button type="button" onClick={finish} disabled={!canFinish}
           className={c.learnerTurns >= TARGET_TURNS ? PRIMARY_BTN : SECONDARY_BTN}>

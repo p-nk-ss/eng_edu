@@ -5,7 +5,7 @@ import { isBelowLevel } from "@/lib/lesson/levels";
 import type { PlayerLesson } from "@/lib/lesson/loadLesson";
 
 export function LessonIntro({ lesson, onStart }: { lesson: PlayerLesson; onStart: () => void }) {
-  const { intro, themeLabel, items, warmup } = lesson;
+  const { intro, themeLabel, items, warmup, scenario } = lesson;
   const grammar = intro.grammar;
   const belowLevel = grammar !== null && intro.learnerLevel !== null && isBelowLevel(grammar.level, intro.learnerLevel);
   const writtenItems = items.filter((i) => i.section === "written");
@@ -77,6 +77,8 @@ export function LessonIntro({ lesson, onStart }: { lesson: PlayerLesson; onStart
       <p className="text-sm text-muted-foreground">
         {writtenItems.length} {writtenItems.length === 1 ? "exercise" : "exercises"}
       </p>
+
+      {scenario.brief && <p className="text-sm text-muted-foreground">Role-play: {scenario.brief.title}</p>}
 
       <button
         type="button"

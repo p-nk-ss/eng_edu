@@ -27,6 +27,23 @@ export interface ConversationStrength {
   note: string;
 }
 
+export const GOAL_OUTCOMES = ["reached", "partly", "missed"] as const;
+export type GoalOutcome = (typeof GOAL_OUTCOMES)[number];
+
+/** Did the learner achieve the goal of the role-play? */
+export interface GoalVerdict {
+  outcome: GoalOutcome;
+  note: string;
+  /** The learner's phrase that decided it. */
+  quote: string | null;
+}
+
+const goalSchema = z.object({
+  outcome: z.enum(GOAL_OUTCOMES),
+  note: z.string().min(1).transform((s) => s.slice(0, L.text)),
+  quote: z.string().max(L.text).nullable().default(null).catch(null),
+});
+
 const strengthSchema: z.ZodType<ConversationStrength> = z.object({
   turnId: z.string().min(1),
   quote: z.string().min(1).max(L.text),
@@ -52,22 +69,28 @@ export const conversationAnalysisSchema = z.object({
     .default([])
     .catch([])
     .transform((all) => all.flatMap((s) => strengthSchema.safeParse(s).data ?? [])),
+  // role-play only; a malformed verdict never costs the review
+  goal: goalSchema.nullable().optional().catch(null),
 });
 
 export interface ConversationAnalysis {
   findings: ConversationFinding[];
   topIssues: string[];
   strengths: ConversationStrength[];
+  goal?: GoalVerdict | null;
 }
 
 export interface AnalysisInput {
   level: string;
   turns: { id: string; role: "partner" | "learner"; text: string }[];
   grammarTopics: { id: string; title: string }[];
+  /** The role-play the conversation was; absent for a warm-up. */
+  scenario?: { role: string; goal: string } | null;
 }
 
 function buildSystem(input: AnalysisInput): string {
   const topicsList = input.grammarTopics.length ? input.grammarTopics.map((g) => `[${g.id}] ${g.title}`).join("\n") : "(none)";
+  const { scenario } = input;
   return [
     `You are an experienced English teacher reviewing a transcript of a text conversation between an AI partner and a ${input.level} learner.`,
     "Judge ONLY the learner's turns (marked with an id) for English mistakes - never the partner's turns, which are shown for context only.",
@@ -77,7 +100,13 @@ function buildSystem(input: AnalysisInput): string {
     `grammarTopicId: the id of the grammar topic the mistake belongs to, or null when none applies. Choose the most specific topic; use null rather than a loose match. Must be one of these ids, or null:\n${topicsList}`,
     `List at most ${L.findings} findings, most important first, and at most ${L.topIssues} "topIssues" - short strings naming the learner's main recurring problems.`,
     `"strengths": at most ${L.strengths} things the learner said well at or above their level - "turnId", "quote" (their exact words, one continuous phrase, up to ${L.text} characters) and "note" (why it is good, in simple English, up to ${L.text} characters). Only real strengths; return an empty array rather than polite praise.`,
-    'Return ONLY a JSON object: {"findings":[...],"topIssues":[...],"strengths":[...]} (findings and topIssues are empty arrays when the learner made no mistakes). No prose, no markdown fences.',
+    ...(scenario
+      ? [
+          `The conversation is a role-play. The scene, as described to the learner: ${scenario.role} The learner's goal: ${scenario.goal}`,
+          `"goal": did the learner achieve that goal? "outcome": "reached" = the partner clearly agreed or the learner clearly did what the goal asks; "partly" = only a part of it, or a compromise; "missed" = refused, or never settled. Judge what was said in the scene, not the learner's grammar. "note": one sentence in simple English on why (up to ${L.text} characters). "quote": the learner's exact words that decided it most, one continuous phrase, or null.`,
+        ]
+      : []),
+    `Return ONLY a JSON object: {"findings":[...],"topIssues":[...],"strengths":[...]${scenario ? ',"goal":{"outcome":"...","note":"...","quote":"..."}' : ""}} (findings and topIssues are empty arrays when the learner made no mistakes). No prose, no markdown fences.`,
   ].join("\n");
 }
 

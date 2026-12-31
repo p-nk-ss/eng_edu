@@ -7,7 +7,7 @@ import { analysisMeta, chatMeta } from "./sessionMeta";
 
 describe("session metadata", () => {
   it("records the prompt version and the default local model", () => {
-    expect(chatMeta({})).toEqual({
+    expect(chatMeta("WARMUP", {})).toEqual({
       partner: { prompt: PARTNER_PROMPT_VERSION, model: "local:qwen/qwen3-14b" },
       quickFix: { prompt: QUICK_FIX_PROMPT_VERSION, model: "local:qwen/qwen3-14b" },
     });
@@ -15,8 +15,8 @@ describe("session metadata", () => {
   });
 
   it("follows the environment, an empty model name included (the provider sends it as is)", () => {
-    expect(chatMeta({ LOCAL_LLM_MODEL: "other" }).partner?.model).toBe("local:other");
-    expect(chatMeta({ LOCAL_LLM_MODEL: "" }).partner?.model).toBe("local:");
+    expect(chatMeta("WARMUP", { LOCAL_LLM_MODEL: "other" }).partner?.model).toBe("local:other");
+    expect(chatMeta("WARMUP", { LOCAL_LLM_MODEL: "" }).partner?.model).toBe("local:");
     expect(analysisMeta({ LLM_ROLE_CONVERSATION_ANALYSIS: "api" }).analysis?.model).toBe("api:claude-sonnet-4-6");
     expect(analysisMeta({ LLM_ROLE_CONVERSATION_ANALYSIS: "local", LOCAL_LLM_MODEL: "m" }).analysis?.model).toBe("local:m");
   });

@@ -9,9 +9,10 @@ import { LessonPlayer } from "./LessonPlayer";
 
 // The panel has its own tests; here it is a stub whose "Done" fires onDone twice (as StrictMode may).
 vi.mock("./conversation/ConversationPanel", () => ({
-  ConversationPanel: ({ lessonId, initial, onDone }: { lessonId: string; initial: ConversationState; onDone: () => void }) => (
+  ConversationPanel: ({ lessonId, mode, scenario, initial, onDone }: { lessonId: string; mode: string; scenario?: { goal: string }; initial: ConversationState; onDone: () => void }) => (
     <section>
       <p>{`Conversation panel ${lessonId} ${initial.status ?? "new"}`}</p>
+      <p>{`Mode ${mode}, goal: ${scenario?.goal ?? "none"}`}</p>
       <button type="button" onClick={() => { onDone(); onDone(); }}>Done</button>
     </section>
   ),
@@ -21,6 +22,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 const EMPTY_WARMUP: ConversationState = { status: null, turns: [], review: null };
 const NO_WARMUP: PlayerLesson["warmup"] = { available: false, theme: "Work & careers", state: EMPTY_WARMUP };
+
+const NO_SCENARIO: PlayerLesson["scenario"] = { brief: null, state: EMPTY_WARMUP };
 
 const grade = (exerciseId: string, isCorrect: boolean): GradeResult => ({
   version: 1, exerciseId, isCorrect, parts: [{ correct: isCorrect, given: "x", expected: "had finished" }],
@@ -44,6 +47,7 @@ const lesson = (results: (GradeResult | null)[]): PlayerLesson => ({
     vocab: ["apple", "cherry"],
   },
   warmup: NO_WARMUP,
+  scenario: NO_SCENARIO,
   items: [
     { view: toExerciseView("e1", E.MULTIPLE_CHOICE), result: results[0], section: "written" },
     { view: toExerciseView("e2", E.DIALOGUE_GAP), result: results[1], section: "written" },
@@ -150,6 +154,7 @@ describe("LessonPlayer", () => {
       lessonId: "L4", themeLabel: null, grammarTitle: null,
       intro: { learnerLevel: null, grammar: null, topicLessonNumber: null, vocab: [] },
       warmup: NO_WARMUP,
+      scenario: NO_SCENARIO,
       items: [{ view: toExerciseView("e4", E.CLOZE_DROPDOWN), result: null, section: "written" }],
     };
     render(<LessonPlayer lesson={clozeLesson} />);
@@ -166,6 +171,7 @@ describe("LessonPlayer", () => {
       lessonId: "L2", themeLabel: null, grammarTitle: null,
       intro: { learnerLevel: null, grammar: null, topicLessonNumber: null, vocab: [] },
       warmup: NO_WARMUP,
+      scenario: NO_SCENARIO,
       items: [{ view: toExerciseView("e3", E.WORD_BANK), result: null, section: "written" }],
     };
     render(<LessonPlayer lesson={wordBankLesson} />);
@@ -392,5 +398,90 @@ describe("LessonPlayer warm-up conversation", () => {
     render(<LessonPlayer lesson={withWarmup({ status: "SKIPPED", turns: [], review: null }, { written: [grade("e1", true)] })} />);
     expect(screen.getByText("1 of 1 correct")).toBeInTheDocument();
     expect(screen.getByText("Conversation: skipped")).toBeInTheDocument();
+  });
+});
+
+describe("LessonPlayer role-play", () => {
+  const brief = { title: "Change your booking", role: "You are a hotel guest.", goal: "Move the booking to Friday." };
+  const withScenario = (state: ConversationState, results: (GradeResult | null)[] = [grade("e1", true), null]): PlayerLesson => ({ ...lesson(results), scenario: { brief, state } });
+  const scenePanel = () => screen.queryByText("Mode SCENARIO, goal: Move the booking to Friday.");
+  const learner = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `l${i}`, role: "learner" as const, text: "x", turnIndex: i, quickFix: null, corrections: [] }));
+  const reached: ConversationState = {
+    status: "ANALYZED", turns: learner(3),
+    review: { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 0, goal: { outcome: "reached", note: "n", quote: null } },
+  };
+  /** Answers the last open exercise; the conversation routes return `state`. */
+  async function answerLast(state: ConversationState) {
+    const fetchMock = vi.fn((url: string, _init?: RequestInit) => Promise.resolve(ok(url.startsWith("/api/conversation") ? state : { ...grade("e2", true), alreadyAnswered: false })));
+    vi.stubGlobal("fetch", fetchMock);
+    fireEvent.click(screen.getByRole("radio", { name: /no worries/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("Correct");
+    return fetchMock;
+  }
+
+  it("after the last exercise: briefing, scene, then results with the verdict", async () => {
+    render(<LessonPlayer lesson={withScenario(EMPTY_WARMUP)} />);
+    const fetchMock = await answerLast(reached);
+    fireEvent.click(screen.getByRole("button", { name: "Next: role-play" }));
+    const heading = screen.getByRole("heading", { name: "Change your booking" });
+    expect(document.activeElement).toBe(heading);
+    expect(screen.getByText("You are a hotel guest.")).toBeInTheDocument();
+    expect(screen.getByText("Move the booking to Friday.")).toBeInTheDocument();
+    expect(scenePanel()).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start role-play" }));
+    expect(scenePanel()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByText("2 of 2 correct")).toBeInTheDocument();
+    expect(await screen.findByText("Role-play: goal reached, 3 turns, 0 corrections")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([u]) => u === "/api/conversation?lessonId=L1&mode=SCENARIO")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Start role-play" })).not.toBeInTheDocument();
+  });
+
+  it("skipping the briefing closes the scene and shows the results", async () => {
+    render(<LessonPlayer lesson={withScenario(EMPTY_WARMUP)} />);
+    const fetchMock = await answerLast({ status: "SKIPPED", turns: [], review: null });
+    fireEvent.click(screen.getByRole("button", { name: "Next: role-play" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip role-play" }));
+    expect(await screen.findByText("Role-play: skipped")).toBeInTheDocument();
+    const finish = fetchMock.mock.calls.find(([u]) => u === "/api/conversation/finish");
+    expect(JSON.parse(finish![1]!.body as string)).toEqual({ lessonId: "L1", mode: "SCENARIO", action: "skip" });
+  });
+
+  it("a failed skip says so and can be repeated", async () => {
+    render(<LessonPlayer lesson={withScenario(EMPTY_WARMUP)} />);
+    await answerLast(EMPTY_WARMUP);
+    fireEvent.click(screen.getByRole("button", { name: "Next: role-play" }));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
+    fireEvent.click(screen.getByRole("button", { name: "Skip role-play" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't skip right now - try again.");
+    expect(screen.getByRole("button", { name: "Skip role-play" })).toBeEnabled();
+  });
+
+  it("a finished lesson whose scene never started opens on the results, with a card to start it", () => {
+    render(<LessonPlayer lesson={withScenario(EMPTY_WARMUP, [grade("e1", true), grade("e2", true)])} />);
+    expect(screen.getByText("2 of 2 correct")).toBeInTheDocument();
+    expect(screen.getByText("Change your booking")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open role-play" }));
+    expect(screen.getByRole("button", { name: "Start role-play" })).toBeInTheDocument();
+  });
+
+  it("a scene in progress resumes when every exercise is answered, and waits for them otherwise", () => {
+    const active: ConversationState = { status: "ACTIVE", turns: [], review: null };
+    const { unmount } = render(<LessonPlayer lesson={withScenario(active, [grade("e1", true), grade("e2", true)])} />);
+    expect(scenePanel()).toBeInTheDocument();
+    unmount();
+    render(<LessonPlayer lesson={withScenario(active)} />);
+    expect(scenePanel()).not.toBeInTheDocument();
+    expect(screen.getByText("Exercise 2 of 2")).toBeInTheDocument();
+  });
+
+  it.each(["ANALYZED", "SKIPPED", "UNAVAILABLE"] as const)("a finished (%s) scene is not offered again", async (status) => {
+    render(<LessonPlayer lesson={withScenario({ status, turns: [], review: null })} />);
+    await answerLast(EMPTY_WARMUP);
+    fireEvent.click(screen.getByRole("button", { name: "See results" }));
+    expect(screen.getByText("2 of 2 correct")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /role-play/ })).not.toBeInTheDocument();
   });
 });

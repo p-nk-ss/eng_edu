@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ConversationState } from "@/lib/conversation/session";
+import type { GoalVerdict } from "@/lib/prompts/conversationAnalysis";
 import { ConversationReview, type ReviewMic } from "./ConversationReview";
 import type { ListenHandlers } from "./useVoice";
 
@@ -245,5 +246,36 @@ describe("ConversationReview", () => {
     expect(screen.getByText("No mistakes to fix - nice work.")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Your sentences, fixed" })).not.toBeInTheDocument();
     expect(screen.queryByText(/added to your review list/)).not.toBeInTheDocument();
+  });
+});
+
+describe("ConversationReview - role-play", () => {
+  const scenario = { title: "Change your booking", role: "You are a guest.", goal: "Move the booking to Friday." };
+  const withGoal = (goal: GoalVerdict | null): ConversationState => ({ ...analyzed(), review: { ...analyzed().review!, goal } });
+
+  it.each([["reached", "Goal reached"], ["partly", "Goal partly reached"], ["missed", "Goal not reached"]] as const)("%s: verdict, goal, reason and the deciding phrase come first", (outcome, title) => {
+    render(<ConversationReview state={withGoal({ outcome, note: "She agreed to Friday.", quote: "I am a regular guest" })} scenario={scenario} onContinue={() => {}} />);
+    const headings = screen.getAllByRole("heading").map((h) => h.textContent);
+    expect(headings.slice(0, 2)).toEqual(["Role-play review", title]);
+    expect(screen.getByText("Move the booking to Friday.")).toBeInTheDocument();
+    expect(screen.getByText("She agreed to Friday.")).toBeInTheDocument();
+    expect(screen.getByText("I am a regular guest")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "See results" })).toBeInTheDocument();
+  });
+
+  it("says when the goal could not be judged", () => {
+    render(<ConversationReview state={withGoal(null)} scenario={scenario} onContinue={() => {}} />);
+    expect(screen.getByText("The goal could not be judged this time.")).toBeInTheDocument();
+  });
+
+  it("a phrase that is not there is not mentioned", () => {
+    render(<ConversationReview state={withGoal({ outcome: "missed", note: "n", quote: null })} scenario={scenario} onContinue={() => {}} />);
+    expect(screen.queryByText(/What decided it/)).not.toBeInTheDocument();
+  });
+
+  it("the warm-up review shows no goal", () => {
+    render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
+    expect(screen.queryByText(/goal/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue to exercises" })).toBeInTheDocument();
   });
 });

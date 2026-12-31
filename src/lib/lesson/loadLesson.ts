@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { scenarioOf, type ScenarioBrief } from "../conversation/scenario";
 import { getConversation, type ConversationState } from "../conversation/session";
 import { isBelowLevelCore, lessonsToMaster } from "../curriculum/advancement";
 import { THEMES } from "../curriculum/themes";
@@ -45,6 +46,8 @@ export interface PlayerLesson {
   intro: PlayerLessonIntro;
   /** `available` = the plan has a warm-up intro (older lessons may not); `state` is the WARMUP session (empty before it starts). */
   warmup: { available: boolean; theme: string | null; state: ConversationState };
+  /** The role-play after the exercises (M6a): `brief` is null when the plan has none; `state` is the SCENARIO session. */
+  scenario: { brief: ScenarioBrief | null; state: ConversationState };
 }
 
 /** Everything the player page needs, with no answer keys (only stored results of answered items). */
@@ -111,10 +114,14 @@ export async function loadLessonForPlayer(id: string, db: PlayerLessonDb = prism
   // getConversation only touches conversationSession / conversationTurn, both in PlayerLessonDb.
   const warmupState: ConversationState = warmupAvailable ? await getConversation(lesson.id, "WARMUP", db) : { status: null, turns: [], review: null };
 
+  const scene = scenarioOf(plan);
+  const scenarioState: ConversationState = scene ? await getConversation(lesson.id, "SCENARIO", db) : { status: null, turns: [], review: null };
+
   return {
     lessonId: lesson.id,
     themeLabel,
     warmup: { available: warmupAvailable, theme: themeLabel, state: warmupState },
+    scenario: { brief: scene && { title: scene.title, role: scene.role, goal: scene.goal }, state: scenarioState },
     grammarTitle,
     items,
     intro: {

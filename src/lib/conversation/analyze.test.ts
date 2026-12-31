@@ -342,9 +342,9 @@ describe("finishConversation - session metadata", () => {
 
   it("adds the analysis to what the start recorded", async () => {
     const fake = setupActiveSession();
-    fake.state.sessions[0].meta = chatMeta();
+    fake.state.sessions[0].meta = chatMeta("WARMUP");
     await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(empty), now: NOW });
-    expect(fake.state.sessions[0].meta).toEqual({ ...chatMeta(), ...analysisMeta() });
+    expect(fake.state.sessions[0].meta).toEqual({ ...chatMeta("WARMUP"), ...analysisMeta() });
   });
 
   it("a session from before the column gets only the analysis part", async () => {

@@ -241,3 +241,22 @@ describe("loadLessonForPlayer", () => {
     expect(out?.warmup).toEqual({ available: true, theme: null, state: { status: null, turns: [], review: null } });
   });
 });
+
+describe("loadLessonForPlayer - role-play", () => {
+  const scenario = { title: "Change your booking", role: "You are a guest.", goal: "Move it to Friday.", opening: "Good evening!" };
+  const row = (sections: object) => ({ id: "L1", theme: null, plan: { sections: { written: { exerciseIds: [] }, ...sections }, meta: { grammarTopicId: null, vocabIds: [] } }, date: lessonDate });
+
+  it("gives the brief without the partner's opening line, and the scene's own state", async () => {
+    const db = fakeDb({ lesson: row({ scenario }), session: { id: "s1", status: "ACTIVE", review: null } });
+    const out = await loadLessonForPlayer("L1", db);
+    expect(out?.scenario).toEqual({ brief: { title: scenario.title, role: scenario.role, goal: scenario.goal }, state: { status: "ACTIVE", turns: [], review: null } });
+    expect(db.conversationSession.findUnique).toHaveBeenCalledTimes(1);
+    expect(db.conversationSession.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { lessonId_mode: { lessonId: "L1", mode: "SCENARIO" } } }));
+  });
+
+  it("an incomplete scene is none", async () => {
+    const db = fakeDb({ lesson: row({ scenario: { ...scenario, goal: "" } }) });
+    expect((await loadLessonForPlayer("L1", db))?.scenario).toEqual({ brief: null, state: { status: null, turns: [], review: null } });
+    expect(db.conversationSession.findUnique).not.toHaveBeenCalled();
+  });
+});

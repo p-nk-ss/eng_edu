@@ -9,6 +9,12 @@ function runs(words: string[], part: string[]): number[] {
   return words.flatMap((_, i) => (part.every((w, j) => words[i + j] === w) ? [i] : []));
 }
 
+/** At least two words, really said in one of the learner turns (case and punctuation aside). */
+export function saidByLearner(quote: string, learnerTurns: { text: string }[]): boolean {
+  const words = wordsOf(quote);
+  return words.length >= 2 && learnerTurns.some((t) => runs(wordsOf(t.text), words).length > 0);
+}
+
 /**
  * The praise worth showing: at least two words, really said in that learner turn (case and
  * punctuation aside), sharing no words with a mistake reported on the same turn, and not a repeat.

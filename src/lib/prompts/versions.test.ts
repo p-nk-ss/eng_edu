@@ -7,6 +7,7 @@ import type { CompleteArgs } from "../llm/types";
 import { ANALYSIS_PROMPT_VERSION, conversationAnalysisPrompt } from "./conversationAnalysis";
 import { conversationPartnerPrompt, PARTNER_PROMPT_VERSION } from "./conversationPartner";
 import { QUICK_FIX_PROMPT_VERSION, quickFixPrompt } from "./quickFix";
+import { SCENARIO_PARTNER_PROMPT_VERSION, scenarioPartnerPrompt } from "./scenarioPartner";
 
 const hash = ({ system, messages }: CompleteArgs) => createHash("sha256").update(JSON.stringify([system, messages])).digest("hex").slice(0, 16);
 
@@ -34,6 +35,25 @@ const PROMPTS: { name: string; version: number; args: CompleteArgs; known: Recor
       turns: [{ id: "p0", role: "partner", text: "Hi!" }, { id: "l1", role: "learner", text: "I goed home" }],
     }),
     known: { 1: "cb5dd6472791835f" },
+  },
+  {
+    // the same prompt with its role-play lines, under the same version
+    name: "ANALYSIS",
+    version: ANALYSIS_PROMPT_VERSION,
+    args: conversationAnalysisPrompt({
+      level: "B1", grammarTopics: [], scenario: { role: "You are a guest.", goal: "Get a refund." },
+      turns: [{ id: "p0", role: "partner", text: "Hi!" }, { id: "l1", role: "learner", text: "I goed home" }],
+    }),
+    known: { 1: "851ce8b5e92af228" },
+  },
+  {
+    name: "SCENARIO_PARTNER",
+    version: SCENARIO_PARTNER_PROMPT_VERSION,
+    args: scenarioPartnerPrompt({
+      level: "B1", scenario: { role: "You are a guest.", goal: "Get a refund." }, grammar: { title: "Past Simple" }, vocab: ["deadline"], wrapUp: true,
+      history: [{ role: "partner", text: "Hi!" }, { role: "learner", text: "Hello." }],
+    }),
+    known: { 1: "3ce49d7fa8b7de76" },
   },
 ];
 

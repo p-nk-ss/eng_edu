@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import type { ConversationMode } from "@/lib/conversation/rules";
 import type { ConversationState } from "@/lib/conversation/session";
 import type { GradeResult } from "@/lib/grading/types";
 import type { PlayerItem, PlayerLesson } from "@/lib/lesson/loadLesson";
@@ -13,6 +14,7 @@ import { ConversationPanel } from "./conversation/ConversationPanel";
 import { LessonIntro } from "./LessonIntro";
 import { LessonResults } from "./LessonResults";
 import { ResultPanel } from "./ResultPanel";
+import { ScenarioBriefing } from "./ScenarioBriefing";
 
 type Phase = "answering" | "checking" | "graded" | "error";
 
@@ -26,6 +28,17 @@ const warmupPending = (lesson: PlayerLesson) =>
   lesson.warmup.available &&
   (lesson.warmup.state.status === null || lesson.warmup.state.status === "ACTIVE") &&
   !lesson.items.some((it) => it.result !== null);
+
+/** The stored state of a finished conversation, for the results line; null when it cannot be read. */
+async function fetchConversation(lessonId: string, mode: ConversationMode): Promise<ConversationState | null> {
+  try {
+    const res = await fetch(`/api/conversation?lessonId=${encodeURIComponent(lessonId)}&mode=${mode}`);
+    const body: unknown = res.ok ? await res.json() : null;
+    return isConversationState(body) ? body : null;
+  } catch {
+    return null; // best effort: the results line keeps the state the page was loaded with
+  }
+}
 
 const isConversationState = (v: unknown): v is ConversationState =>
   typeof v === "object" && v !== null && "status" in v && Array.isArray((v as { turns?: unknown }).turns);
@@ -55,16 +68,26 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
     if (warmupClosed.current) return;
     warmupClosed.current = true;
     setShowWarmup(false);
-    void (async () => {
-      try {
-        const res = await fetch(`/api/conversation?lessonId=${encodeURIComponent(lesson.lessonId)}&mode=WARMUP`);
-        if (!res.ok) return;
-        const body: unknown = await res.json();
-        if (isConversationState(body)) setWarmupState(body);
-      } catch {
-        // best effort: the results line keeps the state the page was loaded with
-      }
-    })();
+    void fetchConversation(lesson.lessonId, "WARMUP").then((s) => s && setWarmupState(s));
+  }, [lesson.lessonId]);
+
+  // The role-play comes last. It opens by itself only right after the last exercise or when it was left
+  // in progress; a finished lesson without one opens on the results, which offer it.
+  const { brief } = lesson.scenario;
+  const [scenarioState, setScenarioState] = useState(lesson.scenario.state);
+  const [scene, setScene] = useState<"closed" | "briefing" | "playing">(() =>
+    brief && lesson.scenario.state.status === "ACTIVE" && firstOpen(lesson.items) === lesson.items.length ? "playing" : "closed",
+  );
+  const [sceneDone, setSceneDone] = useState(false);
+  const sceneClosed = useRef(false);
+  const sceneOpen = brief !== null && !sceneDone && (scenarioState.status === null || scenarioState.status === "ACTIVE");
+
+  const onSceneDone = useCallback(() => {
+    if (sceneClosed.current) return;
+    sceneClosed.current = true;
+    setSceneDone(true);
+    setScene("closed");
+    void fetchConversation(lesson.lessonId, "SCENARIO").then((s) => s && setScenarioState(s));
   }, [lesson.lessonId]);
 
   const check = useCallback(async () => {
@@ -132,6 +155,7 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
   function next() {
     const after = items.findIndex((it, i) => i > index && it.result === null);
     setIndex(after === -1 ? items.length : after);
+    if (after === -1 && sceneOpen) setScene(scenarioState.status === "ACTIVE" ? "playing" : "briefing");
     setAnswer(null);
     setPhase("answering");
     setError(null);
@@ -174,11 +198,25 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
     );
   }
 
+  if (!current && brief && scene !== "closed") {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        {scene === "briefing" ? (
+          <ScenarioBriefing lessonId={lesson.lessonId} brief={brief} onStart={() => setScene("playing")} onSkipped={onSceneDone} />
+        ) : (
+          <ConversationPanel mode="SCENARIO" scenario={brief} lessonId={lesson.lessonId} initial={scenarioState} onDone={onSceneDone} />
+        )}
+      </div>
+    );
+  }
+
   if (!current) {
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <LessonResults items={items} warmup={{ ...lesson.warmup, state: warmupState }} />
+        <LessonResults items={items} warmup={{ ...lesson.warmup, state: warmupState }}
+          scenario={{ brief, state: scenarioState }} onOpenScenario={sceneOpen ? () => setScene("briefing") : undefined} />
       </div>
     );
   }
@@ -213,7 +251,7 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
         {graded ? (
           <button type="button" autoFocus onClick={next}
             className="min-h-11 self-end rounded-xl bg-primary px-6 py-3 font-display font-bold text-on-primary hover:opacity-90">
-            {isLast ? "See results" : "Next"}
+            {!isLast ? "Next" : sceneOpen ? "Next: role-play" : "See results"}
           </button>
         ) : (
           <button type="submit" disabled={!answer || phase === "checking"}

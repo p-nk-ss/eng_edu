@@ -29,6 +29,7 @@ const grammarLesson: PlayerLesson = {
     vocab: ["apple", "cherry"],
   },
   warmup: { available: false, theme: "Work & careers", state: { status: null, turns: [], review: null } },
+  scenario: { brief: null, state: { status: null, turns: [], review: null } },
 };
 
 const vocabOnlyLesson: PlayerLesson = {
@@ -38,6 +39,7 @@ const vocabOnlyLesson: PlayerLesson = {
   items: [{ view: toExerciseView("e1", E.MULTIPLE_CHOICE), result: null, section: "written" }],
   intro: { learnerLevel: "B1", grammar: null, topicLessonNumber: null, vocab: ["bread", "milk"] },
   warmup: { available: false, theme: "Food & drink", state: { status: null, turns: [], review: null } },
+  scenario: { brief: null, state: { status: null, turns: [], review: null } },
 };
 
 describe("LessonIntro", () => {
@@ -161,5 +163,16 @@ describe("LessonIntro", () => {
     render(<LessonIntro lesson={grammarLesson} onStart={onStart} />);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(onStart).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("LessonIntro role-play line", () => {
+  it("names the scene when the lesson has one", () => {
+    const brief = { title: "Change your booking", role: "r", goal: "g" };
+    const { unmount } = render(<LessonIntro lesson={{ ...grammarLesson, scenario: { ...grammarLesson.scenario, brief } }} onStart={vi.fn()} />);
+    expect(screen.getByText("Role-play: Change your booking")).toBeInTheDocument();
+    unmount();
+    render(<LessonIntro lesson={grammarLesson} onStart={vi.fn()} />);
+    expect(screen.queryByText(/^Role-play/)).not.toBeInTheDocument();
   });
 });

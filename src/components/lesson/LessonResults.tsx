@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { CheckCircle2, MessageCircle, XCircle } from "lucide-react";
+import { CheckCircle2, Drama, MessageCircle, XCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { PlayerItem, PlayerLesson } from "@/lib/lesson/loadLesson";
+import type { ConversationState } from "@/lib/conversation/session";
+import type { GoalOutcome } from "@/lib/prompts/conversationAnalysis";
 import { TYPE_LABELS, viewExcerpt } from "@/lib/lesson/lessonView";
 import { ResultPanel } from "./ResultPanel";
 
@@ -20,20 +22,40 @@ function Ring({ value, total }: { value: number; total: number }) {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Results-screen line for the warm-up; null when the lesson has no warm-up or it never finished. */
-export function conversationLine(warmup: PlayerLesson["warmup"] | undefined): string | null {
-  if (!warmup?.available) return null;
-  const { status, turns } = warmup.state;
-  if (status === "SKIPPED" || status === "UNAVAILABLE") return "Conversation: skipped";
+/** "skipped", or what the learner did; null when it never finished. */
+function summary({ status, turns }: ConversationState): string | null {
+  if (status === "SKIPPED" || status === "UNAVAILABLE") return "skipped";
   if (status !== "ANALYZED") return null;
   const learner = turns.filter((t) => t.role === "learner");
   const corrections = learner.reduce((sum, t) => sum + (Array.isArray(t.corrections) ? t.corrections.length : 0), 0);
-  return `Conversation: ${plural(learner.length, "turn")}, ${plural(corrections, "correction")}`;
+  return `${plural(learner.length, "turn")}, ${plural(corrections, "correction")}`;
 }
 
-export function LessonResults({ items, warmup }: { items: PlayerItem[]; warmup?: PlayerLesson["warmup"] }) {
+/** Results-screen line for the warm-up; null when the lesson has no warm-up or it never finished. */
+export function conversationLine(warmup: PlayerLesson["warmup"] | undefined): string | null {
+  const text = warmup?.available ? summary(warmup.state) : null;
+  return text && `Conversation: ${text}`;
+}
+
+const GOAL_TEXT: Record<GoalOutcome, string> = { reached: "goal reached", partly: "goal partly reached", missed: "goal not reached" };
+
+/** The same line for the role-play, with the verdict on its goal when there is one. */
+export function scenarioLine(scenario: PlayerLesson["scenario"] | undefined): string | null {
+  const text = scenario?.brief ? summary(scenario.state) : null;
+  const outcome = scenario?.state.review?.goal?.outcome;
+  return text && `Role-play: ${outcome ? `${GOAL_TEXT[outcome]}, ` : ""}${text}`;
+}
+
+export function LessonResults({ items, warmup, scenario, onOpenScenario }: {
+  items: PlayerItem[];
+  warmup?: PlayerLesson["warmup"];
+  scenario?: PlayerLesson["scenario"];
+  /** Given when the lesson's role-play has not been played yet. */
+  onOpenScenario?: () => void;
+}) {
   const correct = items.filter((i) => i.result?.isCorrect).length;
   const conversation = conversationLine(warmup);
+  const rolePlay = scenarioLine(scenario);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => headingRef.current?.focus(), []);
@@ -52,6 +74,24 @@ export function LessonResults({ items, warmup }: { items: PlayerItem[]; warmup?:
           <MessageCircle size={18} className="shrink-0" aria-hidden />
           <span>{conversation}</span>
         </p>
+      )}
+      {rolePlay && (
+        <p className="flex items-center gap-2 text-muted-foreground">
+          <Drama size={18} className="shrink-0" aria-hidden />
+          <span>{rolePlay}</span>
+        </p>
+      )}
+      {scenario?.brief && onOpenScenario && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-surface p-4">
+          <div className="flex flex-col">
+            <p className="text-sm text-muted-foreground">Role-play</p>
+            <p className="font-display font-bold">{scenario.brief.title}</p>
+          </div>
+          <button type="button" onClick={onOpenScenario}
+            className="min-h-11 rounded-xl bg-primary px-5 py-3 font-display font-bold text-on-primary hover:opacity-90">
+            Open role-play
+          </button>
+        </div>
       )}
       <ol className="flex flex-col gap-2">
         {items.map(({ view, result, section }) => (

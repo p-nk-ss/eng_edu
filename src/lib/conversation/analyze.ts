@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { completeJson } from "@/lib/llm";
 import type { CompleteArgs } from "../llm/types";
 import { appendExample } from "../grading/recordAnswer";
-import { creditedByExercises, vocabUpdate, type VocabStatusName } from "../grading/answerZone";
+import { creditedByExercises, creditedBySpeech, vocabUpdate, type VocabStatusName } from "../grading/answerZone";
 import { clip } from "../grading/errorEntries";
 import type { LessonPlan } from "../lesson/createLesson";
 import {
@@ -10,9 +10,11 @@ import {
   conversationAnalysisSchema,
   type ConversationAnalysis,
   type ConversationFinding,
+  type GoalVerdict,
 } from "../prompts/conversationAnalysis";
 import { loadAnalysisTopics } from "./analysisTopics";
 import { finishOutcome, learnerTurnCount, type ConversationMode } from "./rules";
+import { scenarioOf } from "./scenario";
 import {
   defaultDb,
   getConversation,
@@ -25,7 +27,7 @@ import {
   type ConversationTurnView,
 } from "./session";
 import { analysisMeta, type SessionMeta } from "./sessionMeta";
-import { verifiedStrengths } from "./strengths";
+import { saidByLearner, verifiedStrengths } from "./strengths";
 import {
   spellingsToCheck,
   textWords,
@@ -108,6 +110,12 @@ export function creditableWords(used: VocabWord[], learnerTurns: { id: string; t
   return used.filter((w) => !named(w) && usedCleanly(w));
 }
 
+/** The verdict with its deciding phrase only when the learner really said it. */
+function verifiedGoal(goal: GoalVerdict | null | undefined, learnerTurns: { text: string }[]): GoalVerdict | null {
+  if (!goal) return null;
+  return { ...goal, quote: goal.quote !== null && saidByLearner(goal.quote, learnerTurns) ? goal.quote : null };
+}
+
 export interface FinishDeps {
   db?: AnalyzeDb;
   analyse?: (args: CompleteArgs) => Promise<ConversationAnalysis>;
@@ -124,7 +132,8 @@ export interface FinishDeps {
  *   returned), then writes each learner turn's `corrections`, upserts an ErrorRecord per `major`
  *   finding (find-then-update/create, same as recordAnswer.ts; category = topic title, `vocab: <word>`
  *   or `general`), gives each target word used without a mistake one correct vocabulary credit
- *   (unless an exercise of this lesson already decided it), and stores the review and endedAt.
+ *   (unless an exercise or the other conversation of this lesson already decided it), and stores the
+ *   review (with the goal verdict for a role-play) and endedAt.
  */
 export async function finishConversation(lessonId: string, mode: ConversationMode, action: "review" | "skip", deps: FinishDeps = {}): Promise<ConversationState> {
   const db = deps.db ?? defaultAnalyzeDb();
@@ -157,10 +166,12 @@ export async function finishConversation(lessonId: string, mode: ConversationMod
   const entries = found.length ? await db.vocabItem.findMany({ where: { headword: { in: spellingsToCheck(found) } }, select: vocabSelect }) : [];
   const usedWords = withoutEasierReadings(found, entries);
 
+  const scenario = mode === "SCENARIO" ? scenarioOf(plan) : null;
   const args = conversationAnalysisPrompt({
     level,
     turns: state.turns.map((t) => ({ id: t.id, role: t.role, text: t.text })),
     grammarTopics: topics,
+    scenario,
   });
 
   let analysis: ConversationAnalysis;
@@ -202,6 +213,7 @@ export async function finishConversation(lessonId: string, mode: ConversationMod
     counts,
     strengths: verifiedStrengths(analysis.strengths, learnerTurns, normalized),
     usedWords: usedWords.map(({ id, headword }) => ({ id, headword })),
+    ...(mode === "SCENARIO" ? { goal: verifiedGoal(analysis.goal, learnerTurns) } : {}),
   };
 
   const review = await db.$transaction(async (tx) => {
@@ -246,7 +258,8 @@ export async function finishConversation(lessonId: string, mode: ConversationMod
     }
 
     const answered = await errorDb.exercise.findMany({ where: { lessonId, answeredAt: { not: null } }, select: { result: true } });
-    const decided = creditedByExercises(answered);
+    const sessions = await errorDb.conversationSession.findMany({ where: { lessonId, status: "ANALYZED" }, select: { review: true } });
+    const decided = new Set([...creditedByExercises(answered), ...creditedBySpeech(sessions)]);
     const vocabCredit: string[] = [];
     for (const w of creditableWords(usedWords, learnerTurns, analysis.findings)) {
       if (decided.has(w.id)) continue;

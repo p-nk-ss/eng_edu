@@ -441,3 +441,37 @@ describe("ConversationPanel quick fix (M5c stream header)", () => {
     expect(all[0]).toHaveTextContent("went");
   });
 });
+
+describe("ConversationPanel role-play", () => {
+  const scenario = { title: "Change your booking", role: "You are a guest.", goal: "Move the booking to Friday." };
+  const show = (initial: ConversationState, onDone = () => {}) =>
+    render(<ConversationPanel mode="SCENARIO" scenario={scenario} voice={quietVoice()} lessonId="L1" initial={initial} onDone={onDone} />);
+
+  it("keeps the title, the scene and the goal in view and sends the turn to the scene", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(textStream('{"fix":null}\n', "Why Friday?"));
+    vi.stubGlobal("fetch", fetchMock);
+    show(active());
+    expect(screen.getByRole("heading", { name: "Change your booking" })).toBeInTheDocument();
+    expect(screen.queryByText("Warm-up conversation")).not.toBeInTheDocument();
+    expect(screen.getByText("Move the booking to Friday.")).toBeInTheDocument();
+    type("I need Friday.");
+    enter();
+    expect(await screen.findByText("Why Friday?")).toBeInTheDocument();
+    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", mode: "SCENARIO", text: "I need Friday." });
+  });
+
+  it("Skip role-play finishes the scene", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ status: "SKIPPED", turns: [], review: null }));
+    vi.stubGlobal("fetch", fetchMock);
+    const onDone = vi.fn();
+    show(active(), onDone);
+    fireEvent.click(screen.getByRole("button", { name: "Skip role-play" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", mode: "SCENARIO", action: "skip" });
+  });
+
+  it("shows the role-play review", () => {
+    show(analyzedState());
+    expect(screen.getByRole("heading", { name: "Role-play review" })).toBeInTheDocument();
+  });
+});

@@ -56,7 +56,38 @@ describe("conversationAnalysisPrompt", () => {
   });
 });
 
+describe("conversationAnalysisPrompt - scenario", () => {
+  const scenario = { role: "You are a guest talking to a receptionist.", goal: "Move the booking to Friday." };
+
+  it("describes the scene and asks for a verdict on the goal", () => {
+    const system = conversationAnalysisPrompt({ ...input, scenario }).system ?? "";
+    expect(system).toContain(scenario.role);
+    expect(system).toContain(scenario.goal);
+    expect(system).toContain('"reached"');
+    expect(system).toContain('{"findings":[...],"topIssues":[...],"strengths":[...],"goal":{"outcome":"...","note":"...","quote":"..."}}');
+  });
+
+  it("asks nothing about a goal without a scene", () => {
+    expect(conversationAnalysisPrompt(input).system).not.toContain("goal");
+  });
+});
+
 describe("conversationAnalysisSchema", () => {
+  const goal = { outcome: "partly", note: "They agreed to Saturday.", quote: "what about Saturday" };
+
+  it("reads the verdict; a phrase is optional", () => {
+    expect(conversationAnalysisSchema.parse({ goal }).goal).toEqual(goal);
+    expect(conversationAnalysisSchema.parse({ goal: { ...goal, quote: undefined } }).goal).toEqual({ ...goal, quote: null });
+    expect(conversationAnalysisSchema.parse({ goal: { ...goal, quote: 5 } }).goal).toEqual({ ...goal, quote: null });
+    expect(conversationAnalysisSchema.parse({ goal: { ...goal, note: "x".repeat(L.text + 50) } }).goal?.note).toHaveLength(L.text);
+  });
+
+  it.each([["yes"], [{ outcome: "won", note: "n" }], [{ outcome: "reached" }], [null]])("a malformed verdict %j is null, the review survives", (bad) => {
+    const parsed = conversationAnalysisSchema.parse({ findings: [finding], goal: bad });
+    expect(parsed.goal).toBeNull();
+    expect(parsed.findings).toHaveLength(1);
+  });
+
   const finding = {
     turnId: "t2",
     original: "I go to the cinema",

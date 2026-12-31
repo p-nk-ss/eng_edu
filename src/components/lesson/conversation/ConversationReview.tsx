@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowRight, ChevronRight, Volume2 } from "lucide-react";
+import { ArrowRight, ChevronRight, Target, Volume2 } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
+import type { ScenarioBrief } from "@/lib/conversation/scenario";
 import type { ConversationState } from "@/lib/conversation/session";
-import type { ConversationFinding, Severity } from "@/lib/prompts/conversationAnalysis";
+import type { ConversationFinding, GoalOutcome, GoalVerdict, Severity } from "@/lib/prompts/conversationAnalysis";
 import { saidIt } from "@/lib/voice/saidIt";
 import { SayIt, type SayItResult } from "./SayIt";
 import type { ListenHandlers, SttState } from "./useVoice";
@@ -87,8 +88,30 @@ function addedLine(errorsAdded: number): string {
   return "No mistakes added to your review list";
 }
 
-export function ConversationReview({ state, onContinue, speak, mic }: {
+const GOAL_TITLE: Record<GoalOutcome, string> = { reached: "Goal reached", partly: "Goal partly reached", missed: "Goal not reached" };
+
+function GoalBlock({ goal, verdict }: { goal: string; verdict: GoalVerdict | null }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-xl bg-surface-2 p-4">
+      <h3 className="flex items-center gap-2 font-display font-bold">
+        <Target size={18} className={`shrink-0 ${verdict?.outcome === "reached" ? "text-success" : "text-muted-foreground"}`} aria-hidden />
+        {verdict ? GOAL_TITLE[verdict.outcome] : "Your goal"}
+      </h3>
+      <p className="text-sm text-muted-foreground">{goal}</p>
+      <p>{verdict ? verdict.note : "The goal could not be judged this time."}</p>
+      {verdict?.quote && (
+        <p className="text-sm">
+          What decided it: <q className="font-semibold">{verdict.quote}</q>
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function ConversationReview({ state, scenario, onContinue, speak, mic }: {
   state: ConversationState;
+  /** The scene when this was a role-play: its goal is reviewed first. */
+  scenario?: ScenarioBrief;
   onContinue: () => void;
   /** Plays text aloud even when the partner is muted (the panel passes its voice replay). */
   speak?: (text: string) => void;
@@ -132,9 +155,11 @@ export function ConversationReview({ state, onContinue, speak, mic }: {
   return (
     <section className="flex flex-col gap-5 rounded-card border border-border bg-surface p-5 shadow-sm">
       <header className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">Warm-up conversation</p>
-        <h2 className="font-display text-xl font-bold">Conversation review</h2>
+        <p className="text-sm text-muted-foreground">{scenario ? scenario.title : "Warm-up conversation"}</p>
+        <h2 className="font-display text-xl font-bold">{scenario ? "Role-play review" : "Conversation review"}</h2>
       </header>
+
+      {scenario && <GoalBlock goal={scenario.goal} verdict={review?.goal ?? null} />}
 
       {strengths.length > 0 && (
         <div className="flex flex-col gap-2">
@@ -237,7 +262,7 @@ export function ConversationReview({ state, onContinue, speak, mic }: {
 
       <button type="button" autoFocus onClick={onContinue}
         className="min-h-11 self-end rounded-xl bg-primary px-6 py-3 font-display font-bold text-on-primary hover:opacity-90">
-        Continue to exercises
+        {scenario ? "See results" : "Continue to exercises"}
       </button>
     </section>
   );

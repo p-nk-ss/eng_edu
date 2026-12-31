@@ -5,7 +5,8 @@ import { toExerciseView } from "@/lib/lesson/lessonView";
 import { VALID_EXERCISES as E } from "@/lib/lesson/fixtures";
 import type { PlayerItem, PlayerLesson } from "@/lib/lesson/loadLesson";
 import type { GradeResult } from "@/lib/grading/types";
-import { LessonResults } from "./LessonResults";
+import type { GoalVerdict } from "@/lib/prompts/conversationAnalysis";
+import { conversationLine, LessonResults, scenarioLine } from "./LessonResults";
 
 const grade = (exerciseId: string, isCorrect: boolean): GradeResult => ({
   version: 1, exerciseId, isCorrect, parts: [{ correct: isCorrect, given: "x", expected: "had finished" }],
@@ -49,5 +50,26 @@ describe("LessonResults", () => {
     render(<LessonResults items={items} />);
     expect(screen.queryByText(/^Conversation:/)).not.toBeInTheDocument();
     expect(screen.getByText("1 of 1 correct")).toBeInTheDocument();
+  });
+});
+
+describe("scenarioLine", () => {
+  const brief = { title: "t", role: "r", goal: "g" };
+  const state = (goal?: GoalVerdict | null): ConversationState => ({
+    status: "ANALYZED", turns, review: { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 0, goal },
+  });
+  const verdict = (outcome: GoalVerdict["outcome"]): GoalVerdict => ({ outcome, note: "n", quote: null });
+  const tail = conversationLine({ available: true, theme: null, state: state() })!.replace("Conversation: ", "");
+
+  it.each([["reached", "goal reached"], ["partly", "goal partly reached"], ["missed", "goal not reached"]] as const)("%s", (outcome, text) => {
+    expect(scenarioLine({ brief, state: state(verdict(outcome)) })).toBe(`Role-play: ${text}, ${tail}`);
+  });
+
+  it("without a verdict shows only the numbers; skipped, not started and no scene", () => {
+    expect(scenarioLine({ brief, state: state(null) })).toBe(`Role-play: ${tail}`);
+    expect(scenarioLine({ brief, state: { status: "SKIPPED", turns: [], review: null } })).toBe("Role-play: skipped");
+    expect(scenarioLine({ brief, state: { status: null, turns: [], review: null } })).toBeNull();
+    expect(scenarioLine({ brief: null, state: state(verdict("reached")) })).toBeNull();
+    expect(scenarioLine(undefined)).toBeNull();
   });
 });

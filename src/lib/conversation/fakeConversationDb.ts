@@ -172,6 +172,8 @@ export function makeFakeDb(init: Partial<FakeState> = {}): { db: AnalyzeFakeDb; 
         state.log.push(`session.update:${row.status}`);
         return { ...row };
       },
+      findMany: async ({ where }: { where: { lessonId: string; status?: StatusFilter } }) =>
+        state.sessions.filter((s) => s.lessonId === where.lessonId && matchesStatus(s.status, where.status)),
       updateMany: async ({ where, data }: { where: { id?: string; status?: StatusFilter }; data: Partial<FakeSession> }) => {
         const rows = state.sessions.filter((s) => (where.id === undefined || s.id === where.id) && matchesStatus(s.status, where.status));
         for (const row of rows) Object.assign(row, data);

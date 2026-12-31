@@ -131,7 +131,7 @@ describe("session metadata", () => {
   it("a started conversation records the chat prompts and models, outside the state sent to the browser", async () => {
     const { db, state } = makeFakeDb({ lessons });
     await startConversation("L1", "WARMUP", db);
-    expect(state.sessions[0].meta).toEqual(chatMeta());
+    expect(state.sessions[0].meta).toEqual(chatMeta("WARMUP"));
     expect(await getConversation("L1", "WARMUP", db)).not.toHaveProperty("meta");
   });
 

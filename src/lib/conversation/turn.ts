@@ -5,6 +5,7 @@ import { stream as llmStream } from "@/lib/llm";
 import type { CompleteArgs } from "../llm/types";
 import { conversationPartnerPrompt } from "../prompts/conversationPartner";
 import type { QuickFix } from "../prompts/quickFix";
+import { scenarioPartnerPrompt } from "../prompts/scenarioPartner";
 import { loadDueTarget } from "./dueTarget";
 import { createOneQuestionGuard } from "./oneQuestion";
 import { checkTurn } from "./quickFix";
@@ -18,6 +19,7 @@ import {
   type ConversationMode,
   type ConversationStatusName,
 } from "./rules";
+import { scenarioOf } from "./scenario";
 import {
   defaultDb,
   LessonNotFoundError,
@@ -52,7 +54,7 @@ export function __resetInFlight(): void {
 
 /**
  * One learner turn of a conversation. Persists the learner turn, runs the quick-fix check
- * (stored on the learner turn), then streams `JSON.stringify({ fix }) + "\n"` followed by the partner
+ * (warm-up only, stored on the learner turn), then streams `JSON.stringify({ fix }) + "\n"` followed by the partner
  * reply (UTF-8 text deltas passed through the one-question guard) and persists the guarded reply when
  * the stream ends (stored text == streamed text, minus header and any connection-lost marker).
  * Throws TurnRejectedError (invalid/busy/closed/limit), LessonNotFoundError, or PartnerUnavailableError
@@ -81,8 +83,18 @@ export async function runTurn(lessonId: string, mode: ConversationMode, text: st
 
     // Prompt context first: a DB error here must not leave an orphaned learner row.
     const history = [...turns.map((t) => ({ role: t.role, text: t.text })), { role: "learner" as const, text: learnerText }];
-    const ctx = await promptContext(lesson.theme, lesson.plan, db, deps.now ?? new Date());
-    const args = conversationPartnerPrompt({ ...ctx, noQuestion: lastTwoPartnerTurnsAsked(history), wrapUp: shouldWrapUp(learnerTurnCount(history)), history });
+    const wrapUp = shouldWrapUp(learnerTurnCount(history));
+    const lessonCtx = await lessonContext(lesson.plan, db);
+    let args: CompleteArgs;
+    if (mode === "SCENARIO") {
+      const scenario = scenarioOf(lesson.plan);
+      if (!scenario) throw new LessonNotFoundError(lessonId, "no role-play in the lesson plan");
+      const { level, grammar, vocab } = lessonCtx;
+      args = scenarioPartnerPrompt({ level, grammar, vocab, scenario, wrapUp, history });
+    } else {
+      const warmup = await warmupContext(lesson.theme, lesson.plan, db, deps.now ?? new Date());
+      args = conversationPartnerPrompt({ ...lessonCtx, ...warmup, noQuestion: lastTwoPartnerTurnsAsked(history), wrapUp, history });
+    }
 
     const nextIndex = (turns.length ? turns[turns.length - 1].turnIndex : -1) + 1;
     const learner = await db.conversationTurn.create({
@@ -90,10 +102,11 @@ export async function runTurn(lessonId: string, mode: ConversationMode, text: st
       select: { id: true },
     });
 
-    // Quick fix (best effort, bounded by its own timeout): never fails the turn.
+    // Quick fix (best effort, bounded by its own timeout): never fails the turn. None in a role-play:
+    // corrections wait for the review.
     let fix: QuickFix | null = null;
     try {
-      fix = await check(learnerText, { level: ctx.level });
+      if (mode === "WARMUP") fix = await check(learnerText, { level: lessonCtx.level });
     } catch (e) {
       console.warn("conversation/turn: quick-fix check failed:", reason(e));
       fix = null;
@@ -232,10 +245,18 @@ async function setOpenStatus(db: ConversationDb, id: string, status: "ACTIVE" | 
   await db.conversationSession.updateMany({ where: { id, status: { in: ["ACTIVE", "UNAVAILABLE"] } }, data: { status } });
 }
 
-async function promptContext(theme: string | null, rawPlan: unknown, db: TurnDb, now: Date) {
+/** What only the warm-up prompt needs. */
+async function warmupContext(theme: string | null, rawPlan: unknown, db: TurnDb, now: Date) {
   const plan = rawPlan as Partial<LessonPlan> | null;
-  const warmup = plan?.sections?.warmup;
+  return {
+    theme: THEMES.find((t) => t.key === theme)?.label ?? null,
+    intro: plan?.sections?.warmup?.intro ?? "",
+    reviewGrammar: await loadDueTarget(db, plan?.meta?.grammarTopicId ?? null, now),
+  };
+}
 
+async function lessonContext(rawPlan: unknown, db: TurnDb) {
+  const plan = rawPlan as Partial<LessonPlan> | null;
   const profile = await db.profile.findFirst({ orderBy: { updatedAt: "desc" }, select: { level: true, interests: true } });
 
   const topicId = plan?.meta?.grammarTopicId ?? null;
@@ -250,10 +271,7 @@ async function promptContext(theme: string | null, rawPlan: unknown, db: TurnDb,
   return {
     level: profile?.level ?? "B1",
     interests: profile?.interests ?? "",
-    theme: THEMES.find((t) => t.key === theme)?.label ?? null,
-    intro: warmup?.intro ?? "",
     grammar: topic ? { title: topic.title ?? topic.name } : null,
-    reviewGrammar: await loadDueTarget(db, topicId, now),
     vocab: vocabIds.flatMap((id) => (headwordById.has(id) ? [headwordById.get(id)!] : [])),
   };
 }

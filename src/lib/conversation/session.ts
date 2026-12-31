@@ -1,8 +1,9 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "../db";
 import type { LessonPlan } from "../lesson/createLesson";
-import type { ConversationStrength } from "../prompts/conversationAnalysis";
+import type { ConversationStrength, GoalVerdict } from "../prompts/conversationAnalysis";
 import type { QuickFix } from "../prompts/quickFix";
+import { scenarioOf } from "./scenario";
 import { chatMeta } from "./sessionMeta";
 import type { TargetWord } from "./usedWords";
 import type { ConversationMode, ConversationStatusName } from "./rules";
@@ -50,6 +51,8 @@ export interface ConversationReviewData {
   usedWords?: TargetWord[];
   /** M5d: ids of the used words that got a correct vocabulary credit. */
   vocabCredit?: string[];
+  /** M6a: whether the role-play goal was achieved; null when it could not be judged, absent for a warm-up. */
+  goal?: GoalVerdict | null;
 }
 
 export interface ConversationTurnView {
@@ -102,7 +105,8 @@ export async function getConversation(lessonId: string, mode: ConversationMode, 
 }
 
 /**
- * Creates the WARMUP session with the partner opening turn (turnIndex 0, the plan's warm-up intro).
+ * Creates the session with the partner opening turn (turnIndex 0: the plan's warm-up intro, or the
+ * first line of its scene).
  * Idempotent: an existing session is returned untouched; a concurrent create is caught and re-read.
  * No LLM call.
  */
@@ -112,8 +116,9 @@ export async function startConversation(lessonId: string, mode: ConversationMode
 
   const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { id: true, plan: true } });
   if (!lesson) throw new LessonNotFoundError(lessonId);
-  const intro = (lesson.plan as unknown as Partial<LessonPlan> | null)?.sections?.warmup?.intro;
-  if (!intro) throw new LessonNotFoundError(lessonId, "no warm-up in the lesson plan");
+  const opening =
+    mode === "SCENARIO" ? scenarioOf(lesson.plan)?.opening : (lesson.plan as unknown as Partial<LessonPlan> | null)?.sections?.warmup?.intro;
+  if (!opening) throw new LessonNotFoundError(lessonId, `no ${mode === "SCENARIO" ? "role-play" : "warm-up"} in the lesson plan`);
 
   try {
     // One nested create - the session and its opening turn are written atomically.
@@ -122,8 +127,8 @@ export async function startConversation(lessonId: string, mode: ConversationMode
         lessonId,
         mode,
         status: "ACTIVE",
-        meta: chatMeta() as unknown as Prisma.InputJsonValue,
-        turns: { create: { lessonId, role: "partner", text: intro, turnIndex: 0 } },
+        meta: chatMeta(mode) as unknown as Prisma.InputJsonValue,
+        turns: { create: { lessonId, role: "partner", text: opening, turnIndex: 0 } },
       },
     });
   } catch (e) {
