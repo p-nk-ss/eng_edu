@@ -242,6 +242,7 @@ Put these in `.env.local` at the project root:
 | `KOKORO_URL` | `http://localhost:8880` | Kokoro TTS service. |
 | `KOKORO_VOICE` | `af_heart` | Optional. Kokoro voice id. |
 | `KOKORO_SPEED` | `1` | Optional. Speech speed multiplier. |
+| `WHISPER_URL` | *(empty)* | Optional mic fallback, e.g. `http://127.0.0.1:8081` (see section 2b). |
 | `LLM_ROLE_<ROLE>` | `local` \| `agent` \| `api` | Optional per-role override (e.g. `LLM_ROLE_CONVERSATION=agent`). |
 
 Start the app:

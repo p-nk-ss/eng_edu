@@ -17,7 +17,7 @@ export type SttEndReason = "user" | "idle" | "service" | "error";
 export interface SpeechHandlers {
   onInterim(text: string): void;
   /** Recorded input only: the mic is off and the text is on its way. */
-  onTranscribing?(): void;
+  onTranscribing?(reason: SttEndReason): void;
   /** Exactly once per start(), with every final recognised across transparent restarts, right before onEnd. */
   onFinal(text: string): void;
   onEnd(reason: SttEndReason): void;
@@ -33,6 +33,8 @@ export interface SpeechInput {
   readonly unsupportedReason?: SttUnsupportedReason;
   start(h: SpeechHandlers): void;
   stop(): void;
+  /** Like stop(), but the words are not wanted: recorded audio is dropped, not transcribed. */
+  cancel?(): void;
 }
 
 type SttWindow = Pick<Window, "setTimeout" | "clearTimeout"> & {

@@ -42,7 +42,7 @@ const STT_HINTS: Partial<Record<SttState, string>> = {
 export function HearingLine({ text, recorded = false }: { text: string; recorded?: boolean }) {
   return (
     <p aria-live="polite" className="text-sm text-muted-foreground">
-      {recorded ? "Recording - the text appears when you stop" : `Hearing: ${text || "..."}`}
+      {recorded ? "Recording (up to 1 minute) - the text appears when you stop" : `Hearing: ${text || "..."}`}
     </p>
   );
 }
@@ -61,7 +61,7 @@ export function TranscribingLine() {
  * The listening label while the mic is on; otherwise "Mic stopped" when it stopped by itself, and
  * the reason the mic can't be used, if any.
  */
-export function MicHint({ listening, stopped, sttState }: { listening: boolean; stopped: boolean; sttState: SttState }) {
+export function MicHint({ listening, stopped, nothingHeard = false, sttState }: { listening: boolean; stopped: boolean; nothingHeard?: boolean; sttState: SttState }) {
   if (listening) {
     return (
       <p className="flex items-center gap-2 text-sm font-semibold text-primary">
@@ -71,7 +71,7 @@ export function MicHint({ listening, stopped, sttState }: { listening: boolean; 
     );
   }
   const hint = STT_HINTS[sttState];
-  if (!hint && !stopped) return null;
+  if (!hint && !stopped && !nothingHeard) return null;
   return (
     <>
       {stopped && (
@@ -80,6 +80,7 @@ export function MicHint({ listening, stopped, sttState }: { listening: boolean; 
           {MIC_STOPPED_HINT}
         </p>
       )}
+      {nothingHeard && <p role="status" className="text-sm text-warning">Didn&apos;t catch that - try again</p>}
       {hint && (
         <p className="flex items-center gap-2 text-sm text-warning">
           <MicOff size={16} aria-hidden />

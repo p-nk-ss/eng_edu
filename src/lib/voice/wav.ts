@@ -31,15 +31,17 @@ export function encodeWav(samples: Float32Array, sampleRate: number): ArrayBuffe
 }
 
 const SILENCE_WINDOW = 800; // 50 ms at 16 kHz
-const SILENCE_RMS = 0.01;
+const SPEECH_RMS = 0.01;
+const MIN_LOUD_WINDOWS = 3; // a click is over in one or two
 
-/** No 50 ms window is loud enough to be speech. A recogniser may invent words for such audio. */
+/** Fewer than three 50 ms windows are loud enough to be speech. A recogniser may invent words for such audio. */
 export function isSilent(samples: Float32Array): boolean {
-  for (let from = 0; from < samples.length; from += SILENCE_WINDOW) {
+  let loud = 0;
+  for (let from = 0; from + SILENCE_WINDOW <= samples.length; from += SILENCE_WINDOW) {
     const window = samples.subarray(from, from + SILENCE_WINDOW);
     let sum = 0;
     for (const s of window) sum += s * s;
-    if (Math.sqrt(sum / window.length) >= SILENCE_RMS) return false;
+    if (Math.sqrt(sum / window.length) >= SPEECH_RMS && ++loud >= MIN_LOUD_WINDOWS) return false;
   }
   return true;
 }

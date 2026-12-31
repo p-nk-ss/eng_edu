@@ -493,10 +493,10 @@ describe("ConversationPanel local speech-to-text", () => {
     fireEvent.click(micStart());
     expect(local.speech.start).toHaveBeenCalledTimes(1);
     expect(web.speech.start).not.toHaveBeenCalled();
-    expect(screen.getByText("Recording - the text appears when you stop")).toBeInTheDocument();
+    expect(screen.getByText("Recording (up to 1 minute) - the text appears when you stop")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Listening... tap to stop" }));
     expect(local.speech.stop).toHaveBeenCalled();
-    local.sp("onTranscribing");
+    local.sp("onTranscribing", "user");
     expect(screen.getByText("Transcribing...")).toBeInTheDocument();
     expect(micStart()).toBeDisabled();
     local.sp("onFinal", "maybe yes");
@@ -506,11 +506,57 @@ describe("ConversationPanel local speech-to-text", () => {
     expect(micStart()).toBeEnabled();
   });
 
+  it("Enter while recording or transcribing sends nothing and keeps the speech", async () => {
+    const { local } = setup({ supported: false, reason: "missing", health: services("up") });
+    await screen.findByText("Mic: local");
+    type("I think");
+    fireEvent.click(micStart());
+    enter();
+    expect(local.speech.stop).toHaveBeenCalledTimes(1);
+    local.sp("onTranscribing", "user");
+    enter();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(fetch).not.toHaveBeenCalled();
+    local.sp("onFinal", "it is good");
+    local.sp("onEnd", "user");
+    expect(textarea()).toHaveValue("I think it is good");
+  });
+
+  it("says so when nothing was recognised, until the next try", async () => {
+    const { local } = setup({ supported: false, reason: "missing", health: services("up") });
+    await screen.findByText("Mic: local");
+    fireEvent.click(micStart());
+    local.sp("onTranscribing", "user");
+    local.sp("onFinal", "");
+    local.sp("onEnd", "user");
+    expect(screen.getByText("Didn't catch that - try again")).toBeInTheDocument();
+    fireEvent.click(micStart());
+    expect(screen.queryByText("Didn't catch that - try again")).not.toBeInTheDocument();
+    local.sp("onTranscribing", "user");
+    local.sp("onError", "failed");
+    local.sp("onFinal", "");
+    local.sp("onEnd", "error");
+    expect(screen.queryByText("Didn't catch that - try again")).not.toBeInTheDocument();
+    expect(screen.getByText("Speech recognition failed - try again or type")).toBeInTheDocument();
+  });
+
+  it("beeps once, when the time limit closes the mic, not when the text arrives", async () => {
+    const { web, local } = setup({ supported: false, reason: "missing", health: services("up") });
+    await screen.findByText("Mic: local");
+    fireEvent.click(micStart());
+    local.sp("onTranscribing", "idle");
+    expect(web.beep).toHaveBeenCalledTimes(1);
+    local.sp("onFinal", "Long story");
+    local.sp("onEnd", "idle");
+    expect(web.beep).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Mic stopped - tap to continue")).toBeInTheDocument();
+  });
+
   it("typing while the text is on its way wins", async () => {
     const { local } = setup({ supported: false, reason: "missing", health: services("up") });
     await screen.findByText("Mic: local");
     fireEvent.click(micStart());
-    local.sp("onTranscribing");
+    local.sp("onTranscribing", "user");
     type("typed instead");
     local.sp("onFinal", "late words");
     expect(textarea()).toHaveValue("typed instead");

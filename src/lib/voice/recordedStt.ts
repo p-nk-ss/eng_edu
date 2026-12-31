@@ -17,7 +17,7 @@ export interface Recording {
 
 export interface RecordedSpeechDeps {
   record?: () => Promise<Recording>;
-  post?: (wav: ArrayBuffer) => Promise<string>;
+  post?: (wav: ArrayBuffer, signal: AbortSignal) => Promise<string>;
   maxMs?: number;
 }
 
@@ -74,12 +74,12 @@ async function recordMic(): Promise<Recording> {
   }
 }
 
-async function postWav(wav: ArrayBuffer): Promise<string> {
+async function postWav(wav: ArrayBuffer, signal: AbortSignal): Promise<string> {
   const res = await fetch("/api/stt", {
     method: "POST",
     headers: { "Content-Type": "audio/wav" },
     body: wav,
-    signal: AbortSignal.timeout(POST_TIMEOUT_MS),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(POST_TIMEOUT_MS)]),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const text = ((await res.json()) as { text?: unknown }).text;
@@ -107,6 +107,7 @@ export function createRecordedSpeechInput(
     let phase: "opening" | "recording" | "transcribing" | "done" = "opening";
     let recording: Recording | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const abort = new AbortController();
 
     const finish = (text: string, reason: SttEndReason) => {
       if (phase === "done") return;
@@ -123,16 +124,20 @@ export function createRecordedSpeechInput(
     };
     const session = {
       transcribing: () => phase === "transcribing",
-      drop: () => finish("", "user"),
+      drop() {
+        if (phase === "recording") recording?.cancel();
+        abort.abort();
+        finish("", "user"); // a mic still opening is released when it arrives
+      },
       end(reason: SttEndReason) {
         if (phase === "opening") finish("", reason); // the mic is released when it arrives
         if (phase !== "recording" || !recording) return;
         phase = "transcribing";
         clearTimeout(timer);
-        h.onTranscribing?.();
+        h.onTranscribing?.(reason);
         recording
           .stop()
-          .then((samples) => (phase === "done" || isSilent(samples) ? "" : post(encodeWav(samples, SAMPLE_RATE))))
+          .then((samples) => (phase === "done" || isSilent(samples) ? "" : post(encodeWav(samples, SAMPLE_RATE), abort.signal)))
           .then(
             (text) => finish(text.trim(), reason),
             () => fail("failed"),
@@ -170,6 +175,9 @@ export function createRecordedSpeechInput(
     },
     stop() {
       active?.end("user");
+    },
+    cancel() {
+      active?.drop();
     },
   };
 }

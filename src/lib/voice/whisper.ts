@@ -48,7 +48,7 @@ export async function transcribe(audio: Blob, deps: { fetch?: typeof fetch; env?
     }
     const text = ((await res.json()) as { text?: unknown } | null)?.text;
     if (typeof text !== "string") throw new SttUnavailableError("Whisper returned no transcript");
-    return text.replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim(); // "[BLANK_AUDIO]" is a note, not speech
+    return text.replace(/\[[^\]]*\]|\([^)]*\)/g, " ").replace(/\s+/g, " ").trim(); // "[BLANK_AUDIO]", "(clicking)" are notes, not speech
   } catch (e) {
     if (e instanceof SttUnavailableError) throw e;
     throw new SttUnavailableError(controller.signal.aborted ? "Whisper timed out" : "Whisper is unreachable or answered nonsense");

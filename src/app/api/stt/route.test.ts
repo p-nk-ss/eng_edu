@@ -30,6 +30,11 @@ describe("POST /api/stt", () => {
     expect(stt).not.toHaveBeenCalled();
   });
 
+  it("415 for another content type, so another website cannot post without a preflight", async () => {
+    expect((await POST(new Request("http://localhost/api/stt", { method: "POST", headers: { "Content-Type": "text/plain" }, body: wav }))).status).toBe(415);
+    expect(stt).not.toHaveBeenCalled();
+  });
+
   it("413 above the limit", async () => {
     expect((await POST(req(new Uint8Array(MAX_STT_BYTES + 1)))).status).toBe(413);
     expect(stt).not.toHaveBeenCalled();

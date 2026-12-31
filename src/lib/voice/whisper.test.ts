@@ -33,8 +33,8 @@ describe("transcribe", () => {
     expect(form.get("response_format")).toBe("json");
   });
 
-  it("drops the recogniser's own notes", async () => {
-    expect(await run(vi.fn().mockResolvedValue(Response.json({ text: " [BLANK_AUDIO]\n" })))).toBe("");
+  it.each([" [BLANK_AUDIO]\n", " (keyboard clicking)\n"])("drops the recogniser's own notes: %s", async (text) => {
+    expect(await run(vi.fn().mockResolvedValue(Response.json({ text })))).toBe("");
   });
 
   it.each([

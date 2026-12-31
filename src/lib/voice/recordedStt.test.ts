@@ -18,7 +18,7 @@ function handlers() {
   return {
     log,
     onInterim: (t: string) => void log.push(`interim:${t}`),
-    onTranscribing: () => void log.push("transcribing"),
+    onTranscribing: (r: string) => void log.push(r === "user" ? "transcribing" : `transcribing:${r}`),
     onFinal: (t: string) => void log.push(`final:${t}`),
     onEnd: (r: string) => void log.push(`end:${r}`),
     onError: (k: string) => void log.push(`error:${k}`),
@@ -86,7 +86,7 @@ describe("createRecordedSpeechInput", () => {
     await flush();
     vi.advanceTimersByTime(1000);
     await flush();
-    expect(h.log).toEqual(["transcribing", "final:Long story", "end:idle"]);
+    expect(h.log).toEqual(["transcribing:idle", "final:Long story", "end:idle"]);
   });
 
   it("stop before the mic opened releases it when it arrives", async () => {
@@ -119,6 +119,27 @@ describe("createRecordedSpeechInput", () => {
     await flush();
     expect(first.log).toEqual(["transcribing", "final:", "end:user"]);
     expect(second.log).toEqual(["transcribing", "final:Second", "end:user"]);
+  });
+
+  it("cancel while recording sends nothing; cancel while transcribing aborts the request", async () => {
+    const rec = recording();
+    const post = vi.fn((_wav: ArrayBuffer, _signal: AbortSignal) => new Promise<string>(() => {}));
+    const s = createRecordedSpeechInput({ record: async () => rec, post });
+    const h = handlers();
+    s.start(h);
+    await flush();
+    s.cancel!();
+    await flush();
+    expect(rec.cancel).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+    expect(h.log).toEqual(["final:", "end:user"]);
+
+    s.start(handlers());
+    await flush();
+    s.stop();
+    await flush();
+    s.cancel!();
+    expect(post.mock.calls[0][1].aborted).toBe(true);
   });
 
   it("is unsupported without the browser APIs, and on an insecure page", () => {

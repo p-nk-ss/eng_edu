@@ -78,6 +78,8 @@ function writeMuted(muted: boolean): void {
   }
 }
 
+const cancelSpeech = (s: SpeechInput) => (s.cancel ? s.cancel() : s.stop());
+
 export interface ListenHandlers {
   onInterim(text: string): void;
   onFinal(text: string): void;
@@ -108,6 +110,8 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
   const [hearing, setHearing] = useState("");
   /** The mic stopped by itself (not by the learner): "Mic stopped - tap to continue". */
   const [micStopped, setMicStopped] = useState(false);
+  /** A recording ended normally but had no words in it. */
+  const [nothingHeard, setNothingHeard] = useState(false);
   const [sttState, setSttState] = useState<SttState>(deps.speech && !deps.speech.supported ? unsupportedState(deps.speech) : "ready");
   const [health, setHealth] = useState<Health | null | undefined>(undefined); // undefined = checking
 
@@ -143,7 +147,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     const onPageHide = () => {
       player.stop();
       speech.stop();
-      fallbackSpeech.stop();
+      cancelSpeech(fallbackSpeech);
     };
     window.addEventListener("pagehide", onPageHide);
     return () => {
@@ -154,7 +158,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
       listenSession.current++;
       player.stop();
       speech.stop();
-      fallbackSpeech.stop();
+      cancelSpeech(fallbackSpeech);
       playerRef.current = null;
       speechRef.current = null;
       fallbackRef.current = null;
@@ -186,7 +190,10 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     playerRef.current?.enqueue(quickFixSpeech(fix));
   }, []);
 
-  const dismissMicStopped = useCallback(() => setMicStopped(false), []);
+  const dismissMicStopped = useCallback(() => {
+    setMicStopped(false);
+    setNothingHeard(false);
+  }, []);
 
   const stopListening = useCallback(() => {
     speechRef.current?.stop();
@@ -198,7 +205,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     setListening(false);
     setTranscribing(false);
     setHearing("");
-    speechRef.current?.stop();
+    if (speechRef.current) cancelSpeech(speechRef.current);
   }, []);
 
   /** Skip / Finish / leave: silence the partner, drop any half-split reply, stop the mic. */
@@ -221,9 +228,15 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     const session = ++listenSession.current;
     const live = () => session === listenSession.current;
     setSttState("ready");
-    setMicStopped(false);
+    dismissMicStopped();
     setHearing("");
     setTranscribing(false);
+    const stoppedByItself = () => {
+      (depsRef.current.beep ?? playBeep)();
+      setMicStopped(true);
+    };
+    let recorded = false;
+    let heard = false;
     setListening(true);
     speech.start({
       onInterim: (t) => {
@@ -231,29 +244,31 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
         setHearing(t);
         h.onInterim(t);
       },
-      onTranscribing: () => {
+      onTranscribing: (reason) => {
         if (!live()) return;
+        recorded = true;
+        if (reason !== "user") stoppedByItself(); // now, while the mic closes, not when the text arrives
         setListening(false);
         setTranscribing(true);
       },
       onFinal: (t) => {
-        if (live()) h.onFinal(t);
+        if (!live()) return;
+        heard = t !== "";
+        h.onFinal(t);
       },
       onEnd: (reason) => {
         if (!live()) return;
         setListening(false);
         setTranscribing(false);
         setHearing("");
-        if (reason !== "user") {
-          (depsRef.current.beep ?? playBeep)();
-          setMicStopped(true);
-        }
+        if (recorded) setNothingHeard(!heard && reason !== "error");
+        else if (reason !== "user") stoppedByItself();
       },
       onError: (kind) => {
         if (live()) setSttState(kind);
       },
     });
-  }, []);
+  }, [dismissMicStopped]);
 
   const toggleMuted = useCallback(() => {
     const next = !mutedRef.current;
@@ -275,6 +290,7 @@ export function useVoice(deps: VoiceDeps = {}, enabled = true) {
     micSource,
     hearing,
     micStopped,
+    nothingHeard,
     dismissMicStopped,
     sttState,
     startListening,

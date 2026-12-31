@@ -16,6 +16,8 @@ function isWav(buf: ArrayBuffer): boolean {
 /** Proxy one WAV recording to the local Whisper server. The audio and the text are never stored or logged. */
 export async function POST(req: Request): Promise<Response> {
   const tooLarge = () => NextResponse.json({ error: "Recording too long" }, { status: 413 });
+  // not a CORS-safelisted type, so another website cannot post here without a preflight
+  if (!/^audio\/wav\b/i.test(req.headers.get("content-type") ?? "")) return NextResponse.json({ error: "Send audio/wav" }, { status: 415 });
   if (Number(req.headers.get("content-length")) > MAX_STT_BYTES) return tooLarge();
   try {
     const audio = await req.arrayBuffer();

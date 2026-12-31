@@ -108,7 +108,11 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
     void c.finish();
   };
   const send = () => {
-    if (v.listening || v.transcribing) v.abandonListening(); // a late transcript must not refill the sent input
+    if (v.micSource === "local" && (v.listening || v.transcribing)) {
+      v.stopListening(); // the words are not in the input yet: get them there first, the learner sends then
+      return;
+    }
+    if (v.listening) v.abandonListening(); // a late transcript must not refill the sent input
     v.dismissMicStopped();
     void c.send();
   };
@@ -263,12 +267,12 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
               placeholder="Type your reply - Enter to send, Shift+Enter for a new line"
               className="min-h-11 flex-1 resize-y rounded-xl border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
             />
-            <button type="button" aria-label="Send" onClick={send} disabled={inputDisabled || !c.draft.trim()}
+            <button type="button" aria-label="Send" onClick={send} disabled={inputDisabled || v.transcribing || !c.draft.trim()}
               className={`${PRIMARY_BTN} min-w-11 px-3`}>
               <Send size={18} aria-hidden />
             </button>
           </div>
-          <MicHint listening={v.listening} stopped={v.micStopped} sttState={v.sttState} />
+          <MicHint listening={v.listening} stopped={v.micStopped} nothingHeard={v.nothingHeard} sttState={v.sttState} />
         </div>
       ))}
 

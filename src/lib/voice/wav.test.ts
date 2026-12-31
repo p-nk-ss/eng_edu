@@ -22,6 +22,10 @@ describe("isSilent", () => {
     expect(isSilent(new Float32Array(16000))).toBe(true);
     expect(isSilent(new Float32Array(16000).fill(0.005))).toBe(true);
   });
+  it("a click, or a loud last few samples, is not speech", () => {
+    expect(isSilent(new Float32Array(48000).fill(0.05, 20000, 20080))).toBe(true);
+    expect(isSilent(new Float32Array(16001).fill(0.9, 16000))).toBe(true);
+  });
   it("one short word in a long pause is not", () => {
     expect(isSilent(new Float32Array(160000).fill(0.1, 50000, 53200))).toBe(false);
   });
