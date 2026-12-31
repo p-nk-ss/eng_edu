@@ -1,7 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
 import { prisma } from "../db";
 import type { LessonPlan } from "../lesson/createLesson";
+import type { ConversationStrength } from "../prompts/conversationAnalysis";
 import type { QuickFix } from "../prompts/quickFix";
+import type { TargetWord } from "./usedWords";
 import type { ConversationStatusName } from "./rules";
 
 export type ConversationDb = Pick<PrismaClient, "lesson" | "conversationSession" | "conversationTurn" | "profile" | "grammarTopic" | "vocabItem">;
@@ -41,6 +43,10 @@ export interface WarmupReview {
   topIssues: string[];
   counts: { minor: number; moderate: number; major: number };
   errorsAdded: number;
+  /** M5d; absent in reviews stored before it. */
+  strengths?: ConversationStrength[];
+  /** M5d: the lesson's target words the learner used. */
+  usedWords?: TargetWord[];
 }
 
 export interface WarmupTurn {

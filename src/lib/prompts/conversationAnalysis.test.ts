@@ -47,9 +47,10 @@ describe("conversationAnalysisPrompt", () => {
     expect(system).toContain('"minor"');
   });
 
-  it("asks for strict JSON with findings and topIssues, empty arrays when no mistakes", () => {
+  it("asks for strict JSON with findings, topIssues and strengths, empty arrays when no mistakes", () => {
     const system = conversationAnalysisPrompt(input).system ?? "";
-    expect(system).toContain('{"findings":[...],"topIssues":[...]}');
+    expect(system).toContain('{"findings":[...],"topIssues":[...],"strengths":[...]}');
+    expect(system).toContain("Only real strengths; return an empty array rather than polite praise.");
     expect(system).toMatch(/empty arrays/i);
   });
 });
@@ -71,8 +72,14 @@ describe("conversationAnalysisSchema", () => {
     expect(parsed.topIssues).toHaveLength(1);
   });
 
-  it("defaults findings and topIssues to [] when missing", () => {
-    expect(conversationAnalysisSchema.parse({})).toEqual({ findings: [], topIssues: [] });
+  it("defaults every list to [] when missing", () => {
+    expect(conversationAnalysisSchema.parse({})).toEqual({ findings: [], topIssues: [], strengths: [] });
+  });
+
+  it.each([["great"], [null], [[{ turnId: "t2" }]]])("malformed strengths %j are dropped, the review survives", (strengths) => {
+    const parsed = conversationAnalysisSchema.parse({ findings: [finding], strengths });
+    expect(parsed.strengths).toEqual([]);
+    expect(parsed.findings).toHaveLength(1);
   });
 
   it("rejects an unknown severity", () => {

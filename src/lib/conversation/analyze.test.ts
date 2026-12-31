@@ -43,6 +43,7 @@ const happyAnalysis: ConversationAnalysis = {
     { turnId: "l3", original: "deadline", corrected: "due date", explanation: "wrong word", category: "vocab: deadline", severity: "major", grammarTopicId: null },
   ],
   topIssues: ["subject-verb agreement", "spelling"],
+  strengths: [],
 };
 
 describe("finishWarmup - skip paths", () => {
@@ -79,7 +80,7 @@ describe("finishWarmup - happy path", () => {
 
     expect(analyse).toHaveBeenCalledTimes(1);
     expect(res.status).toBe("ANALYZED");
-    expect(res.review).toEqual({ topIssues: happyAnalysis.topIssues, counts: { minor: 0, moderate: 1, major: 2 }, errorsAdded: 2 });
+    expect(res.review).toEqual({ topIssues: happyAnalysis.topIssues, counts: { minor: 0, moderate: 1, major: 2 }, errorsAdded: 2, strengths: [], usedWords: [] });
 
     const l1 = res.turns.find((t) => t.id === "l1")!;
     const l2 = res.turns.find((t) => t.id === "l2")!;
@@ -116,6 +117,7 @@ describe("finishWarmup - error dedup", () => {
         { turnId: "l3", original: "I has", corrected: "I have", explanation: "e2", category: "x", severity: "major", grammarTopicId: "g1" },
       ],
       topIssues: [],
+      strengths: [],
     };
     const analyse = vi.fn().mockResolvedValue(analysis);
     const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
@@ -135,6 +137,7 @@ describe("finishWarmup - error dedup", () => {
     const analysis: ConversationAnalysis = {
       findings: [{ turnId: "l1", original: "I are", corrected: "I am", explanation: "e1", category: "x", severity: "major", grammarTopicId: "g1" }],
       topIssues: [],
+      strengths: [],
     };
     const analyse = vi.fn().mockResolvedValue(analysis);
     const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
@@ -160,6 +163,7 @@ describe("finishWarmup - grammar topics beyond the lesson focus", () => {
         { turnId: "l3", original: "a deadline", corrected: "the deadline", explanation: "e2", category: "x", severity: "major", grammarTopicId: "g3" },
       ],
       topIssues: [],
+      strengths: [],
     };
     const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
 
@@ -171,10 +175,52 @@ describe("finishWarmup - grammar topics beyond the lesson focus", () => {
   it("offers the level's topics when the lesson has no grammar focus", async () => {
     const lesson = { ...lessonWithTopic, plan: { ...lessonWithTopic.plan, meta: { grammarTopicId: null, vocabIds: [] } } };
     const fake = setupActiveSession({ grammarTopics, lessons: [lesson] });
-    const analyse = vi.fn().mockResolvedValue({ findings: [], topIssues: [] });
+    const analyse = vi.fn().mockResolvedValue({ findings: [], topIssues: [], strengths: [] });
     await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
 
     expect(analyse.mock.calls[0][0].system).toContain("[g2] Past Simple");
+  });
+});
+
+describe("finishWarmup - what went well", () => {
+  const lesson = { ...lessonWithTopic, plan: { ...lessonWithTopic.plan, meta: { grammarTopicId: "g1", vocabIds: ["v2", "v1"] } } };
+  const vocab = [{ id: "v1", headword: "deadline" }, { id: "v2", headword: "reply" }];
+  const finish = async (over: Partial<ConversationAnalysis>) => {
+    const fake = setupActiveSession({ lessons: [lesson], vocab });
+    const analyse = vi.fn().mockResolvedValue({ findings: [], topIssues: [], strengths: [], ...over });
+    return finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+  };
+
+  it("keeps only praise for words the learner really wrote, without a reported mistake in them", async () => {
+    const finding = { turnId: "l1", original: "I are", corrected: "I am", explanation: "e", category: "x", severity: "minor" as const, grammarTopicId: null };
+    const res = await finish({
+      findings: [finding],
+      strengths: [
+        { turnId: "l2", quote: "No  mistakes here", note: "clear" }, // other case and spacing
+        { turnId: "l2", quote: "a brilliant sentence", note: "invented" },
+        { turnId: "p1", quote: "reply 1", note: "the partner's words" },
+        { turnId: "l1", quote: "I are happy", note: "contains the mistake" },
+        { turnId: "l1", quote: "are", note: "part of the mistake" },
+        { turnId: "nope", quote: "all good", note: "unknown turn" },
+      ],
+    });
+    expect(res.review?.strengths).toEqual([{ turnId: "l2", quote: "No  mistakes here", note: "clear" }]);
+  });
+
+  it("a one-letter mistake does not hide praise for words that merely contain the letter", async () => {
+    const finding = { turnId: "l3", original: "a", corrected: "the", explanation: "e", category: "x", severity: "minor" as const, grammarTopicId: null };
+    const res = await finish({ findings: [finding], strengths: [{ turnId: "l3", quote: "I have", note: "ok" }] });
+    expect(res.review?.strengths).toHaveLength(1);
+  });
+
+  it("keeps the first 3", async () => {
+    const res = await finish({ strengths: ["all", "good", "no", "mistakes", "here"].map((quote) => ({ turnId: "l2", quote, note: "n" })) });
+    expect(res.review?.strengths?.map((s) => s.quote)).toEqual(["all", "good", "no"]);
+  });
+
+  it("lists target words the learner used; the partner's use does not count", async () => {
+    const res = await finish({});
+    expect(res.review?.usedWords).toEqual([{ id: "v1", headword: "deadline" }]);
   });
 });
 
@@ -189,6 +235,7 @@ describe("finishWarmup - unknown ids", () => {
         { turnId: "l2", original: "c", corrected: "d", explanation: "e", category: "", severity: "minor", grammarTopicId: "unknown-topic" },
       ],
       topIssues: [],
+      strengths: [],
     };
     const analyse = vi.fn().mockResolvedValue(analysis);
     const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
@@ -213,6 +260,7 @@ describe("finishWarmup - ErrorRecord categories", () => {
         { turnId: "l3", original: "the work", corrected: "work", explanation: "e2", category: "article usage", severity: "major", grammarTopicId: null },
       ],
       topIssues: [],
+      strengths: [],
     };
     const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
 
@@ -231,6 +279,7 @@ describe("finishWarmup - ErrorRecord categories", () => {
         { turnId: "l3", original: "z", corrected: "w", explanation: "e", category: "VOCAB:deadline", severity: "major", grammarTopicId: "unknown" },
       ],
       topIssues: [],
+      strengths: [],
     };
     const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
 
@@ -267,6 +316,7 @@ describe("finishWarmup - failures and idempotency", () => {
     const first: ConversationAnalysis = {
       findings: [{ turnId: "l1", original: "I are", corrected: "I am", explanation: "e", category: "x", severity: "major", grammarTopicId: "g1" }],
       topIssues: ["first"],
+      strengths: [],
     };
     const second: ConversationAnalysis = {
       findings: [
@@ -274,6 +324,7 @@ describe("finishWarmup - failures and idempotency", () => {
         { turnId: "l3", original: "deadline", corrected: "due date", explanation: "e", category: "vocab: deadline", severity: "major", grammarTopicId: null },
       ],
       topIssues: ["second"],
+      strengths: [],
     };
     let releaseFirst: (() => void) | undefined;
     let releaseSecond: (() => void) | undefined;

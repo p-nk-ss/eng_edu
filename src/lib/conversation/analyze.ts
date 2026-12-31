@@ -23,6 +23,8 @@ import {
   type WarmupState,
   type WarmupTurn,
 } from "./session";
+import { verifiedStrengths } from "./strengths";
+import { usedTargetWords } from "./usedWords";
 
 const DAY_MS = 86_400_000;
 
@@ -86,6 +88,11 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
   const level = profile?.level ?? "B1";
   const topics = await loadAnalysisTopics(db, level, plan?.meta?.grammarTopicId ?? null);
   const topicTitles = new Map(topics.map((t) => [t.id, t.title]));
+  const vocabIds = plan?.meta?.vocabIds ?? [];
+  const vocabRows = vocabIds.length
+    ? await db.vocabItem.findMany({ where: { id: { in: vocabIds } }, select: { id: true, headword: true } })
+    : [];
+  const vocab = vocabIds.flatMap((id) => vocabRows.find((v) => v.id === id) ?? []);
 
   const args = conversationAnalysisPrompt({
     level,
@@ -128,7 +135,12 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
     .filter((f) => f.severity === "major")
     .map((f) => ({ ...f, recordCategory: f.grammarTopicId !== null ? f.category : errorCategoryOf(f.category) }));
 
-  const reviewWithoutCount: Omit<WarmupReview, "errorsAdded"> = { topIssues: analysis.topIssues, counts };
+  const reviewWithoutCount: Omit<WarmupReview, "errorsAdded"> = {
+    topIssues: analysis.topIssues,
+    counts,
+    strengths: verifiedStrengths(analysis.strengths, learnerTurns, normalized),
+    usedWords: usedTargetWords(vocab, learnerTurns.map((t) => t.text)),
+  };
 
   const review = await db.$transaction(async (tx) => {
     const errorDb = tx as unknown as AnalyzeDb;

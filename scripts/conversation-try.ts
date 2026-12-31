@@ -99,6 +99,7 @@ async function main() {
   const { conversationPartnerPrompt } = await import("../src/lib/prompts/conversationPartner");
   const { conversationAnalysisPrompt, conversationAnalysisSchema } = await import("../src/lib/prompts/conversationAnalysis");
   const { checkTurn } = await import("../src/lib/conversation/quickFix");
+  const { verifiedStrengths } = await import("../src/lib/conversation/strengths");
   const { lastTwoPartnerTurnsAsked, MIN_TURNS_FOR_REVIEW, shouldWrapUp } = await import("../src/lib/conversation/rules");
 
   const turns: Turn[] = [{ id: "t1", role: "partner", text: SYNTHETIC.intro }];
@@ -175,6 +176,9 @@ async function main() {
       console.log(`  [${f.severity}] ${f.turnId} "${f.original}" -> "${f.corrected}" (${f.category}) - ${f.explanation}`);
     }
   }
+  const strengths = verifiedStrengths(analysis.strengths, turns.filter((t) => t.role === "learner"), analysis.findings);
+  console.log(`Went well (${strengths.length} of ${analysis.strengths.length} passed the quote check):`);
+  for (const s of strengths) console.log(`  ${s.turnId} "${s.quote}" - ${s.note}`);
   console.log(`Top issues: ${analysis.topIssues.length ? analysis.topIssues.join("; ") : "- none -"}`);
 }
 
