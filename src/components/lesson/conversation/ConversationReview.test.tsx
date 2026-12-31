@@ -121,6 +121,38 @@ describe("ConversationReview", () => {
     expect(within(list).getByText("Articles before adjectives")).toBeInTheDocument();
   });
 
+  it("shows what went well and the used target words before what to review", () => {
+    const state = analyzed();
+    state.review = {
+      ...state.review!,
+      strengths: [{ turnId: "t3", quote: "Yes it was", note: "Correct past tense." }],
+      usedWords: [{ id: "v1", headword: "deadline" }, { id: "v2", headword: "report" }],
+    };
+    render(<ConversationReview state={state} onContinue={() => {}} />);
+    const well = screen.getByRole("list", { name: "What went well" });
+    expect(well).toHaveTextContent("Yes it was");
+    expect(well).toHaveTextContent("Correct past tense.");
+    const words = screen.getByRole("list", { name: "Target words you used" });
+    expect(within(words).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["deadline", "report"]);
+    const issues = screen.getByRole("list", { name: "What to review" });
+    expect(well.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(words.compareDocumentPosition(issues) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows used words alone when there is no praise", () => {
+    const state = analyzed();
+    state.review = { ...state.review!, strengths: [], usedWords: [{ id: "v1", headword: "deadline" }] };
+    render(<ConversationReview state={state} onContinue={() => {}} />);
+    expect(screen.getByRole("list", { name: "Target words you used" })).toBeInTheDocument();
+    expect(screen.queryByText("What went well")).not.toBeInTheDocument();
+  });
+
+  it("a review stored without these fields shows neither section", () => {
+    render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
+    expect(screen.queryByText("What went well")).not.toBeInTheDocument();
+    expect(screen.queryByText("Target words you used")).not.toBeInTheDocument();
+  });
+
   it("lists one row per finding in turn order with original, corrected and explanation", () => {
     render(<ConversationReview state={analyzed()} onContinue={() => {}} />);
     const rows = within(fixedList()).getAllByRole("listitem");

@@ -92,9 +92,13 @@ export function ConversationReview({ state, onContinue, speak, mic }: {
   mic?: ReviewMic;
 }) {
   const review = state.review;
+  const wellId = useId();
+  const wordsId = useId();
   const issuesId = useId();
   const fixedId = useId();
   const findingsByTurn = new Map(state.turns.map((t) => [t.id, t.role === "learner" ? findingsOf(t.corrections) : []]));
+  const strengths = review?.strengths ?? []; // absent in reviews stored before M5d
+  const usedWords = review?.usedWords ?? [];
   const fixes = state.turns.flatMap((t) => findingsByTurn.get(t.id) ?? []);
   const [micRow, setMicRow] = useState<number | null>(null);
   const [results, setResults] = useState<Record<number, SayItResult | undefined>>({});
@@ -127,6 +131,31 @@ export function ConversationReview({ state, onContinue, speak, mic }: {
         <p className="text-sm text-muted-foreground">Warm-up conversation</p>
         <h2 className="font-display text-xl font-bold">Conversation review</h2>
       </header>
+
+      {strengths.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 id={wellId} className="font-display font-bold">What went well</h3>
+          <ul aria-labelledby={wellId} className="flex flex-col gap-2">
+            {strengths.map((s, i) => (
+              <li key={i} className="flex flex-col gap-0.5 text-sm">
+                <q className="font-semibold">{s.quote}</q>
+                <span className="text-muted-foreground">{s.note}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {usedWords.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 id={wordsId} className="font-display font-bold">Target words you used</h3>
+          <ul aria-labelledby={wordsId} className="flex flex-wrap gap-2">
+            {usedWords.map((w) => (
+              <li key={w.id} className="rounded-xl bg-surface-2 px-3 py-1 text-sm font-semibold">{w.headword}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {review && review.topIssues.length > 0 && (
         <div className="flex flex-col gap-2">

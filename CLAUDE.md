@@ -168,7 +168,10 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     (1) ✅ the conversation analysis files mistakes under any teachable topic up to the learner's level
     (`src/lib/conversation/analysisTopics.ts`), not only the lesson's focus;
     (2) ✅ "Say it" in the conversation review: optional, matches words only (`src/lib/voice/saidIt.ts`),
-    nothing stored; like the rest of the review it is not shown again after a reload.
+    nothing stored; like the rest of the review it is not shown again after a reload;
+    (3) ✅ "What went well" (praise from the same analysis call, quotes verified by code in
+    `src/lib/conversation/strengths.ts`) and "Target words you used" (`src/lib/conversation/usedWords.ts`),
+    stored as optional fields of `ConversationSession.review`.
 - M6 Scenarios + wrap-up.
 
 ## Dev guidelines
