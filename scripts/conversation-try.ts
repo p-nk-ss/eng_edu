@@ -3,6 +3,7 @@
  * lesson input (no DB writes), then run ONE post-conversation analysis call (Claude) and print the
  * findings.
  *   npm run conversation:try
+ *   npm run conversation:try -- --scenario   # M6a: a role-play instead (up to 6 turns, no quick fixes, goal verdict)
  * Type learner lines at the "You:" prompt (up to 3 turns), or type /end to stop early. Piped input works.
  * Before each partner reply the quick fix for the learner line is shown (the same check the app runs).
  */
@@ -15,7 +16,8 @@ loadEnv({ path: ".env" });
 loadEnv({ path: ".env.local", override: true });
 
 /** This script's own learner-turn cap (independent of the app's TARGET_TURNS=10 / MAX_TURNS=14). */
-const MAX_SCRIPT_TURNS = 3;
+const SCENARIO_MODE = process.argv.includes("--scenario");
+const MAX_SCRIPT_TURNS = SCENARIO_MODE ? 6 : 3;
 
 const SYNTHETIC = {
   level: "B1",
@@ -25,6 +27,12 @@ const SYNTHETIC = {
   grammarId: "g1",
   grammarTitle: "Past Perfect (had done)",
   vocab: ["deadline", "colleague"],
+} as const;
+
+const SCENARIO = {
+  role: "You are a QA engineer talking to your manager, Sam, a week before a release.",
+  goal: "Convince Sam to move the release by two days so that you can finish testing.",
+  opening: "Hi, you wanted to talk about the release? I only have a few minutes.",
 } as const;
 
 /** Real, conspicuous topic titles: if the partner drills the due structure, it shows. One per run. */
@@ -105,14 +113,16 @@ async function main() {
 
   const { stream, completeJson } = await import("../src/lib/llm");
   const { conversationPartnerPrompt } = await import("../src/lib/prompts/conversationPartner");
+  const { scenarioPartnerPrompt } = await import("../src/lib/prompts/scenarioPartner");
   const { conversationAnalysisPrompt, conversationAnalysisSchema } = await import("../src/lib/prompts/conversationAnalysis");
   const { checkTurn } = await import("../src/lib/conversation/quickFix");
-  const { verifiedStrengths } = await import("../src/lib/conversation/strengths");
+  const { saidByLearner, verifiedStrengths } = await import("../src/lib/conversation/strengths");
   const { lastTwoPartnerTurnsAsked, MIN_TURNS_FOR_REVIEW, shouldWrapUp } = await import("../src/lib/conversation/rules");
 
-  const turns: Turn[] = [{ id: "t1", role: "partner", text: SYNTHETIC.intro }];
-  console.log(`Due structure in the background: ${dueTitle}\n`);
-  console.log(`Partner: ${SYNTHETIC.intro}\n`);
+  const opening = SCENARIO_MODE ? SCENARIO.opening : SYNTHETIC.intro;
+  const turns: Turn[] = [{ id: "t1", role: "partner", text: opening }];
+  console.log(SCENARIO_MODE ? `Scene: ${SCENARIO.role}\nYour goal: ${SCENARIO.goal}\n` : `Due structure in the background: ${dueTitle}\n`);
+  console.log(`Partner: ${opening}\n`);
   console.log(`(up to ${MAX_SCRIPT_TURNS} learner turns - type /end to stop early)\n`);
 
   const interactive = Boolean(process.stdin.isTTY);
@@ -137,10 +147,20 @@ async function main() {
       turns.push({ id: `t${turns.length + 1}`, role: "learner", text });
       learnerTurns++;
 
-      const fix = await checkTurn(text, { level: SYNTHETIC.level });
-      console.log(fix ? `Quick fix: ${fix.original} -> ${fix.corrected} (${fix.note})` : "Quick fix: (no fix)");
+      if (!SCENARIO_MODE) {
+        const fix = await checkTurn(text, { level: SYNTHETIC.level });
+        console.log(fix ? `Quick fix: ${fix.original} -> ${fix.corrected} (${fix.note})` : "Quick fix: (no fix)");
+      }
 
-      const args = conversationPartnerPrompt({
+      const history = turns.map((t) => ({ role: t.role, text: t.text }));
+      const args = SCENARIO_MODE ? scenarioPartnerPrompt({
+        level: SYNTHETIC.level,
+        scenario: SCENARIO,
+        grammar: { title: SYNTHETIC.grammarTitle },
+        vocab: [...SYNTHETIC.vocab],
+        wrapUp: learnerTurns === MAX_SCRIPT_TURNS, // the script's last turn stands for the app's 10th
+        history,
+      }) : conversationPartnerPrompt({
         level: SYNTHETIC.level,
         interests: SYNTHETIC.interests,
         theme: SYNTHETIC.theme,
@@ -150,7 +170,7 @@ async function main() {
         noQuestion: lastTwoPartnerTurnsAsked(turns),
         vocab: [...SYNTHETIC.vocab],
         wrapUp: shouldWrapUp(learnerTurns),
-        history: turns.map((t) => ({ role: t.role, text: t.text })),
+        history,
       });
 
       process.stdout.write("Partner: ");
@@ -175,8 +195,15 @@ async function main() {
     level: SYNTHETIC.level,
     turns: turns.map((t) => ({ id: t.id, role: t.role, text: t.text })),
     grammarTopics: [{ id: SYNTHETIC.grammarId, title: SYNTHETIC.grammarTitle }],
+    scenario: SCENARIO_MODE ? SCENARIO : null,
   });
   const analysis = await completeJson("conversation_analysis", analysisArgs, conversationAnalysisSchema);
+
+  if (SCENARIO_MODE) {
+    const g = analysis.goal;
+    console.log(g ? `Goal: ${g.outcome} - ${g.note}` : "Goal: no verdict (missing or malformed)");
+    if (g?.quote) console.log(`  decided by "${g.quote}"${saidByLearner(g.quote, turns.filter((t) => t.role === "learner")) ? "" : " (NOT said by the learner - the app hides it)"}`);
+  }
 
   if (analysis.findings.length === 0) {
     console.log("No findings.");

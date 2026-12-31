@@ -158,7 +158,7 @@ model ConversationTurn {
   createdAt   DateTime @default(now())
 }
 
-// M5a - one row per (lessonId, mode); SCENARIO is reserved for M6, not used yet.
+// M5a - one row per (lessonId, mode); SCENARIO is the role-play after the exercises (M6a).
 enum ConversationMode { WARMUP SCENARIO }
 enum ConversationStatus { ACTIVE ANALYZED SKIPPED UNAVAILABLE }
 
@@ -296,7 +296,7 @@ A generated lesson plan contains these sections, in the order the lesson player 
    `writtenScore` or topic mastery (M4a), and never keeps a lesson resumable once the written block is
    otherwise complete.
 3. **Written exercises** (10 min): 5–8 new exercises, a **mix of types** (see [Exercise Types](#exercise-types)). They practice the lesson's **deterministically selected** grammar focus + target vocab (Curriculum step 1) — Claude writes only the exercise *content*, not the focus. Objective types are checked locally; only translation/open-writing hit the LLM.
-4. **Speaking scenario** (5–10 min, **M6 — not yet built**): role-play with a goal ("You're in a job interview for a QA position — convince the interviewer", "Call a hotel and change your booking"). Tutor (local LLM) stays in character, **no corrections mid-scenario**. On section end, the same Claude transcript analysis + Conversation Review runs.
+4. **Speaking scenario** (5–10 min, M6a): role-play with a goal ("You're in a job interview for a QA position — convince the interviewer", "Call a hotel and change your booking"). Tutor (local LLM) stays in character, **no corrections mid-scenario**. The partner resists moderately, then gives in to a good reason. No quick fixes either. On section end, the same Claude transcript analysis + Conversation Review runs, with a verdict on the goal (`reached | partly | missed`, a reason, and the learner's deciding phrase when they really said it) that affects no score. Shown as a briefing screen (role, goal, Start / Skip) -> the conversation panel -> review -> results; a finished lesson whose scene never started offers it on the results screen. Design: `docs/superpowers/specs/2026-12-31-m6a-scenario-design.md`.
 5. **Wrap-up** (**M6 — not yet built**): user clicks "Finish lesson" → summary + next lesson plan generated and saved.
 
 **M5c lesson order and conversation quality.** The player runs intro -> warm-up -> review -> written
@@ -329,7 +329,7 @@ A generated lesson plan contains these sections, in the order the lesson player 
   explanation, hear the correction, say it), what to review, and how many mistakes were added; the full
   annotated conversation sits in a collapsed "Show full conversation" disclosure.
 
-**Implementation status:** the player runs warm-up -> review -> written -> results (M5c order above); the scenario (4) and wrap-up (5) ship in M6.
+**Implementation status:** the player runs warm-up -> review -> written -> scenario -> results; the wrap-up (5) ships in M6b.
 
 **Conversation Review (both warm-up and scenario).** State lives in a `ConversationSession` row
 (one per `(lessonId, mode)`, `status: ACTIVE | ANALYZED | SKIPPED | UNAVAILABLE`); its
@@ -451,12 +451,13 @@ Every typed / accept-set field is compared after: trim → collapse internal whi
 - `POST /api/exercise/check` (M3c) — `{exerciseId, answer}`; the answer shape depends on the exercise's type (`SHAPES` in `src/lib/grading/answerSchemas.ts` — e.g. `{selected: number}` for `mcq`/`dialogue_gap`, `{text: string[]}` for `open_cloze`, `{index, fix}` for `error_correct`, `{text: string}` for `dictation`/`translation`/`open_writing`); a shape mismatch or an answer that does not fit the exercise (out-of-range index, wrong gap count) is a **400**, never a learner mistake. All **objective** types are graded first by **local code** (`gradeLocally`) against the data pre-generated into `Exercise.content`, using the [normalization contract](#local-grader--normalization-contract). Typed gaps (`FILL_BLANK`), the typed fix in `ERROR_CORRECTION`, and `DICTATION` then get one more chance if the normalized input is not in the pre-generated `accept` set: TypeSafe Jev is asked one of two questions (never batched). For `FILL_BLANK`/`ERROR_CORRECTION`, "is this equally correct?" — a score **≥ 0.8** accepts a correct synonym or an alternative correct construction even if it ignores the bracketed word (`FILL_BLANK`'s `root`) or the specific drilled form; a misspelling or the wrong word form scores low and is rejected. For `DICTATION`, a stricter "same sentence?" question — it must be the **same words in the same order as the heard sentence** (`tts`); only punctuation, capitalisation, spelling variant or contraction differences are accepted, never a synonym. `TRANSLATION` is graded by Jev first ("is this an acceptable translation?", accept **≥ 0.8**); below that, one Claude call (`translation_check` role) writes `{isCorrect, corrected, explanation, category, relatesToFocus}` - `relatesToFocus` is **true when ANY mistake in the learner's answer concerns the lesson's `grammar_focus`** (the target structure, its form, or its signal words - e.g. `then`/`than` or a missing "more" in a comparatives lesson), even when other mistakes exist too; **false** only when no mistake does, or `grammar_focus` is null (M4b - files focus-related translation mistakes under the topic rather than a generic "translation" category). `OPEN_WRITING` always calls Claude (`writing_feedback` role); **correct = at least `minWords` words and no correction with `severity: "major"`**. The pre-generated answer key (`correctAnswer` / `explain`) is always returned alongside the verdict, for every type, so the learner can compare their answer to it; for `mcq` the result also carries the pre-generated per-option `rationales`, revealed only after grading. **One attempt per exercise**: a second submit does not re-grade — it returns the `Exercise.result` already stored, with `alreadyAnswered: true`; concurrent submits for the same exercise share one in-flight grading (`checkAnswer`'s `inFlight` map). On success (first grading only) it writes `Exercise.userAnswer/isCorrect/feedback/result/answeredAt` and flips `Lesson.status` `PLANNED → IN_PROGRESS`, in one transaction with the vocab and `ErrorRecord` writes below (see [Spaced repetition](#spaced-repetition-rules)). **A review exercise** (`Exercise.errorRecordId` set, M4b) is graded exactly like any other exercise of its type, but instead of creating a new `ErrorRecord` on a wrong answer, the same transaction applies `nextErrorState` to the error it names, **updating it in place** (correct/wrong intervals, `MASTERED` at streak 3, wrong example appended) - a review answer creates **no** `ErrorRecord` and never contributes to `writtenScore` (its exercise id is never in `plan.sections.written.exerciseIds`); if the named error was deleted, the answer is still recorded with no error update. Responses: **400** malformed body/answer (`InvalidAnswerError`), **404** unknown `exerciseId` (`ExerciseNotFoundError`), **502** the Claude leg failed (`GradingUnavailableError` — Jev problems never fail grading, only a failed Claude call does) — **nothing is recorded** on a 502, so the exercise stays open for retry; **500** anything else. Jev is best-effort everywhere it is used: if it is unavailable, `TRANSLATION` falls straight to Claude and a `FILL_BLANK`/`ERROR_CORRECTION`/`DICTATION` mismatch is simply rejected (no second chance), never a 502.
 - **Conversation (M5a — text warm-up; these four routes replace the earlier `/api/conversation/turn`
   + `/api/conversation/analyze` sketch above):**
-  - `GET /api/conversation?lessonId=` — current session state + turns (+ `review` once `ANALYZED`);
+  - `GET /api/conversation?lessonId=&mode=` — current session state + turns (+ `review` once `ANALYZED`);
     `{ status: null, turns: [], review: null }` before the warm-up is started. `400` missing `lessonId`.
-  - `POST /api/conversation/start` `{lessonId}` — creates the `WARMUP` session and its opening turn
+  - Since M6a every one of these routes requires `mode: "WARMUP" | "SCENARIO"` (`400` without it); below, "warm-up" is the `WARMUP` case. For `SCENARIO` the opening turn is `plan.sections.scenario.opening`, a turn runs no quick-fix check (`{"fix":null}` header), and `review.goal` holds the verdict or `null`. A target word earns one correct credit per lesson across both conversations and the exercises.
+  - `POST /api/conversation/start` `{lessonId, mode}` — creates the session and its opening turn
     (`turnIndex 0`, text = the plan's `sections.warmup.intro`) — idempotent, no LLM call. `404` unknown
     lesson, or a lesson plan with no warm-up framing.
-  - `POST /api/conversation/turn` `{lessonId, text}` — one learner turn; the server persists it, then
+  - `POST /api/conversation/turn` `{lessonId, mode, text}` — one learner turn; the server persists it, then
     streams the `conversation` role's reply (LocalProvider/LM Studio) back as a `text/plain` stream of
     deltas (preceded by the M5c JSON header line - see above; sentence chunking is client-side since M5b), and persists the completed
     partner turn when the stream ends. `400` empty/too-long text (`MAX_TURN_CHARS = 600`); `404`
@@ -466,7 +467,7 @@ Every typed / accept-set field is compared after: trim → collapse internal whi
     then removed, so a retry does not duplicate it; a failure *after* partial output instead ends the
     stream with an error marker, keeping the partial reply). Full turn history is sent each call
     (stateless on the model side; persisted history lives in `ConversationTurn`).
-  - `POST /api/conversation/finish` `{lessonId, action: "review" | "skip"}` — `"skip"`, or `"review"`
+  - `POST /api/conversation/finish` `{lessonId, mode, action: "review" | "skip"}` — `"skip"`, or `"review"`
     with fewer than **2** learner turns, marks the session `SKIPPED` with no LLM call; otherwise
     `"review"` runs the Claude analysis above and marks it `ANALYZED`. `404` unknown lesson; `502`
     `{error}` if the Claude call fails (nothing written, retry allowed). Idempotent once
@@ -575,6 +576,6 @@ The client voice layer is split behind swappable interfaces so services can be r
    post-hoc Claude analysis + Conversation Review screen, never blocks the lesson; **M5b** (done) - voice
    (tap-to-talk STT + editable transcript, sentence-chunked Kokoro TTS with browser fallback, service
    health indicators, latency benchmark)
-6. **M6 — Scenarios + wrap-up**: role-play mode (same real-time loop + analysis), session summary, next-lesson planning, history page
+6. **M6 — Scenarios + wrap-up**: M6a role-play with a goal and a verdict (same real-time loop + analysis); M6b session summary and next-lesson planning; M6c history page
 
 Each milestone ends with a manual verification checkpoint before proceeding. **UI-bearing milestones (M1 shell, M3 exercises, M5 conversation/review) run their surfaces through the design skills** — `frontend-design` (aesthetic direction), `ui-ux-pro-max` (tokens/patterns/pre-delivery checklist), `emil-design-eng` (interaction & animation polish) — per `docs/DESIGN.md`.

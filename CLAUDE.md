@@ -42,6 +42,7 @@ npm run lesson:generate -- --days-ahead N   # pretend "now" is N days ahead (due
 npm run answer:check       # grade one answer live (Jev + Claude) against a real/synthetic exercise; no DB writes
 npm run lessons:backfill   # M4a one-off: score lessons completed before M4a and advance their topics
 npm run conversation:try   # M5a: live terminal warm-up conversation (LM Studio) + one Claude analysis call; no DB writes
+npm run conversation:try -- --scenario   # M6a: the same for a role-play, with the goal verdict
 npm run voice:bench        # M5b: voice latency benchmark (LM Studio + Kokoro), 3 fixed lines; no DB writes
 npm run stt:trial          # M5d: local Whisper trial over .whisper/trial/*.wav (does it keep mistakes, how fast)
 ```
@@ -185,7 +186,14 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     (`src/lib/conversation/sessionMeta.ts`);
     (8) ✅ local Whisper as the mic fallback when Web Speech cannot work (`src/lib/voice/recordedStt.ts`,
     `POST /api/stt`), off unless `WHISPER_URL` is set; open: the owner's trial with 10 own recordings.
-- M6 Scenarios + wrap-up.
+- **M6 Scenarios + wrap-up** - split into M6a-M6c:
+  - **M6a** ✅ - role-play after the written exercises (order: warm-up -> review -> written -> scenario ->
+    results): the conversation engine takes a `ConversationMode` (`WARMUP | SCENARIO`, required by every
+    `/api/conversation` route); own partner prompt (`src/lib/prompts/scenarioPartner.ts`), no quick fixes;
+    the analysis adds a goal verdict (`ConversationSession.review.goal`) that affects no score; briefing
+    screen (`ScenarioBriefing.tsx`); no migration. Open: the owner's live check. See
+    `docs/superpowers/specs/2026-12-31-m6a-scenario-design.md`.
+  - M6b wrap-up (summary, next plan), M6c history page - not started.
 
 ## Dev guidelines
 

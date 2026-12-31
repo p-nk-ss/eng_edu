@@ -278,6 +278,8 @@ A higher-level check that exercises the actual prompts: `npm run conversation:tr
 holds a short terminal warm-up conversation against LM Studio for a synthetic lesson (no DB writes),
 then runs one Claude analysis call over the transcript and prints the findings. Without LM Studio
 running it prints a clear "unreachable" message and exits with code 1.
+For the role-play (M6a): `npm run conversation:try -- --scenario` - up to 6 turns against a manager
+who should resist and then give in, with a verdict on the goal at the end.
 
 **Kokoro TTS:**
 ```powershell
