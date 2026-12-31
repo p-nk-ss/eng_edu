@@ -238,13 +238,28 @@ describe("finishWarmup - what went well", () => {
 });
 
 describe("creditableWords", () => {
-  const finding = (original: string, category: string) =>
-    ({ turnId: "l1", original, corrected: "x", explanation: "e", category, severity: "minor" as const, grammarTopicId: null });
-  const words = [{ id: "v1", headword: "deadline" }, { id: "v2", headword: "colour/color" }, { id: "v3", headword: "report" }];
+  const word = (headword: string) => ({ id: headword, headword, pos: "noun", cefrLevel: "B1" });
+  const finding = (original: string, over: Partial<ConversationAnalysis["findings"][number]> = {}) =>
+    ({ turnId: "l1", original, corrected: "zzz", explanation: "e", category: "general", severity: "minor" as const, grammarTopicId: null, ...over });
+  const credited = (headword: string, text: string, ...findings: ReturnType<typeof finding>[]) =>
+    creditableWords([word(headword)], [{ id: "l1", text }], findings).length === 1;
 
-  it("drops words a mistake touches, by its text or its vocab label", () => {
-    expect(creditableWords(words, [finding("two deadline", "general"), finding("thing", "Vocab: Color")])).toEqual([words[2]]);
-    expect(creditableWords(words, [])).toEqual(words);
+  it("credits a clean use", () => {
+    expect(credited("deadline", "My deadline is Friday")).toBe(true);
+    expect(credited("deadline", "I are late because my new boss moved the deadline", finding("I are"))).toBe(true);
+  });
+  it.each([
+    ["the mistake's own words", "deadline", "I have two deadline today", finding("two deadline")],
+    ["an unknown turn id", "deadline", "I have two deadline today", finding("two deadline", { turnId: "[l1]" })],
+    ["its vocab label", "colour/color", "a nice color", finding("elsewhere", { turnId: "l9", category: "Vocab: Color" })],
+    ["its corrected text", "deadline", "my deadline and one dedline", finding("dedline", { turnId: "l9", corrected: "deadline" })],
+    ["a wrong word next to it", "decision", "I did a decision", finding("did", { corrected: "made" })],
+    ["a mistake that is not found in its turn", "deadline", "My deadline is Friday", finding("not literal")],
+  ])("no credit because of %s", (_why, headword, text, f) => expect(credited(headword, text, f)).toBe(false));
+
+  it("one clean use is enough", () => {
+    const turns = [{ id: "l1", text: "I did a decision" }, { id: "l2", text: "It was a hard decision" }];
+    expect(creditableWords([word("decision")], turns, [finding("did")])).toHaveLength(1);
   });
 });
 
@@ -271,6 +286,14 @@ describe("finishWarmup - vocabulary credit", () => {
 
     await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
     expect(word(fake, "v2")?.correctStreak).toBe(1);
+  });
+
+  it("a mistake filed under a grammar topic still blocks the word its label names", async () => {
+    const fake = setup();
+    const finding = { turnId: "l1", original: "I are", corrected: "I am", explanation: "e", category: "vocab: mistake", severity: "minor" as const, grammarTopicId: "g1" };
+    const analyse = vi.fn().mockResolvedValue({ findings: [finding], topIssues: [], strengths: [] });
+    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    expect(res.review?.vocabCredit).toEqual(["v1"]);
   });
 
   it("two finishes at once credit once", async () => {

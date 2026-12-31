@@ -51,32 +51,110 @@ function wordTest(word: string, s: boolean, verb: boolean): (w: string) => boole
   return (w) => forms.has(w.toLowerCase());
 }
 
+/** The words of a text in order; word positions below index into this. */
+export const textWords = (text: string): string[] => sentencesOf(text).flatMap(wordsOf);
+
+export interface WordRange {
+  start: number;
+  /** Exclusive. */
+  end: number;
+}
+
+/** "What does X mean?", "What is a X?", "I don't know the word X": talking about a word, not using it. */
+const ASKS_ABOUT_WORD = [
+  /\bwhat(?:'s| is| are| does| do)\b.*\bmean(?:s|ing)?\b/i,
+  /\b(?:the|this|that) word\b/i,
+  /^\W*(?:(?:and|so|but) )?what(?:'s| is| are) (?:an? |the )?[\w'-]+(?: [\w'-]+)?\s*$/i,
+];
+
+function headwordTests(headword: string, pos?: string | null): ((w: string) => boolean)[][] {
+  return headword
+    .split("/")
+    .map((alternative) => {
+      const parts = wordsOf(alternative);
+      return parts.map((w, i) =>
+        pos ? wordTest(w, pos === "noun" && i === parts.length - 1, VERBS.has(pos) && i === 0) : wordTest(w, true, true),
+      );
+    })
+    .filter((tests) => tests.length > 0);
+}
+
+/** Where the learner uses the word in a text; sentences that ask about a word do not count. */
+export function usesOf(word: VocabWord, text: string): WordRange[] {
+  const alternatives = headwordTests(word.headword, word.pos);
+  const out: WordRange[] = [];
+  let offset = 0;
+  for (const sentence of sentencesOf(text.replace(/[\u2018\u2019]/g, "'"))) {
+    const words = wordsOf(sentence);
+    if (!ASKS_ABOUT_WORD.some((re) => re.test(sentence))) {
+      for (const tests of alternatives) {
+        words.forEach((_, i) => {
+          if (i + tests.length <= words.length && tests.every((t, j) => t(words[i + j]))) {
+            out.push({ start: offset + i, end: offset + i + tests.length });
+          }
+        });
+      }
+    }
+    offset += words.length;
+  }
+  return out;
+}
+
 /**
  * Does `headword` ("a/b" alternatives, or several words in a row) occur in `text` as whole words?
  * With `pos`, only the inflections of that part of speech count ("even" is not "evening"); without
  * it, any regular inflection does.
  */
 export function usesHeadword(headword: string, text: string, pos?: string | null): boolean {
-  const sentences = sentencesOf(text).map(wordsOf);
-  return headword.split("/").some((alternative) => {
-    const parts = wordsOf(alternative);
-    const tests = parts.map((w, i) =>
-      pos ? wordTest(w, pos === "noun" && i === parts.length - 1, VERBS.has(pos) && i === 0) : wordTest(w, true, true),
-    );
-    return tests.length > 0 && sentences.some((words) => words.some((_, i) => tests.every((t, j) => i + j < words.length && t(words[i + j]))));
-  });
+  const alternatives = headwordTests(headword, pos);
+  return sentencesOf(text)
+    .map(wordsOf)
+    .some((words) => alternatives.some((tests) => words.some((_, i) => i + tests.length <= words.length && tests.every((t, j) => t(words[i + j])))));
 }
 
 /** The target words found in the learner's texts, in the given order. */
 export function usedTargetWords(vocab: VocabWord[], learnerTexts: string[]): VocabWord[] {
-  return vocab.filter((v) => learnerTexts.some((text) => usesHeadword(v.headword, text, v.pos)));
+  return vocab.filter((v) => learnerTexts.some((text) => usesOf(v, text).length > 0));
 }
 
+/** Irregular verb forms that are also headwords of their own ("found" = establish). */
+const IRREGULAR_BASE: Record<string, string> = {
+  bent: "bend", bore: "bear", born: "bear", bound: "bind", broken: "break", cut: "cut", done: "do", fallen: "fall", felt: "feel",
+  found: "find", frozen: "freeze", given: "give", gone: "go", ground: "grind", hidden: "hide", known: "know", lay: "lie", left: "leave",
+  lit: "light", lost: "lose", meant: "mean", paid: "pay", rose: "rise", saw: "see", shot: "shoot", spoke: "speak", spoken: "speak",
+  stuck: "stick", thought: "think", torn: "tear", worn: "wear", wound: "wind", written: "write",
+};
+
+/** Headwords the word may be an inflected form of: "moving" -> mov, move. */
+function possibleBases(headword: string): string[] {
+  const w = headword.toLowerCase();
+  if (!/^[a-z]+$/.test(w)) return [];
+  const bases: string[] = IRREGULAR_BASE[w] ? [IRREGULAR_BASE[w]] : [];
+  const stem = /^(.{2,})(?:ing|ed)$/.exec(w)?.[1];
+  if (stem) {
+    bases.push(stem, `${stem}e`);
+    if (/([^aeiou])\1$/.test(stem)) bases.push(stem.slice(0, -1));
+  }
+  if (/ie[sd]$/.test(w)) bases.push(`${w.slice(0, -3)}y`);
+  if (/s$/.test(w)) bases.push(w.slice(0, -1));
+  if (/es$/.test(w)) bases.push(w.slice(0, -2));
+  return bases;
+}
+
+/** The headwords to load for `withoutEasierReadings`. */
+export const spellingsToCheck = (words: VocabWord[]): string[] => [...new Set(words.flatMap((w) => [w.headword, ...possibleBases(w.headword)]))];
+
 /**
- * Drops words whose spelling is also a lower-level word of another part of speech: "I will" says
- * nothing about the B2 noun "will". `sameSpelling` = every vocabulary entry with one of the headwords.
+ * Drops words that usually are an easier word when heard: the same spelling at a lower level as
+ * another part of speech ("I will" is not the B2 noun "will"), or an inflected form of a lower-level
+ * word ("I found a job" is not the B2 verb "found"). `entries` = every vocabulary entry with one of
+ * `spellingsToCheck(words)`.
  */
-export function withoutLowerHomographs(words: VocabWord[], sameSpelling: VocabWord[]): VocabWord[] {
+export function withoutEasierReadings(words: VocabWord[], entries: VocabWord[]): VocabWord[] {
   const band = (v: VocabWord) => (CEFR_BANDS as readonly string[]).indexOf(v.cefrLevel);
-  return words.filter((w) => !sameSpelling.some((o) => o.headword === w.headword && o.id !== w.id && band(o) < band(w)));
+  const reads = (easier: VocabWord, w: VocabWord) =>
+    easier.headword === w.headword ||
+    IRREGULAR_BASE[w.headword.toLowerCase()] === easier.headword ||
+    (possibleBases(w.headword).includes(easier.headword) && usesHeadword(easier.headword, w.headword, easier.pos));
+  return words.filter((w) => !entries.some((e) => e.id !== w.id && band(e) < band(w) && reads(e, w)));
 }

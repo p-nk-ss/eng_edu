@@ -25,7 +25,16 @@ import {
   type WarmupTurn,
 } from "./session";
 import { verifiedStrengths } from "./strengths";
-import { usedTargetWords, usesHeadword, withoutLowerHomographs, type TargetWord } from "./usedWords";
+import {
+  spellingsToCheck,
+  textWords,
+  usedTargetWords,
+  usesHeadword,
+  usesOf,
+  withoutEasierReadings,
+  type VocabWord,
+  type WordRange,
+} from "./usedWords";
 
 const DAY_MS = 86_400_000;
 
@@ -51,11 +60,35 @@ export function errorCategoryOf(category: string): string {
   return word ? `vocab: ${word}` : "general";
 }
 
-/** The used words no mistake touches, neither in its text nor in its `vocab: <word>` label. */
-export function creditableWords(used: TargetWord[], findings: ConversationFinding[]): TargetWord[] {
-  return used.filter(
-    (w) => !findings.some((f) => usesHeadword(w.headword, f.original) || usesHeadword(w.headword, /^\s*vocab:(.*)$/i.exec(f.category)?.[1] ?? "")),
-  );
+/** A use this close to a reported mistake (in words) may be part of it: "did" -> "made" a decision. */
+const NEAR_WORDS = 3;
+
+/**
+ * The used words that earn credit: no mistake names the word (its text, its correction or its
+ * `vocab: <word>` label), and at least one use is not next to a mistake. Takes the model's own
+ * findings, before unknown turn ids are dropped: a doubtful finding costs a credit, never grants one.
+ */
+export function creditableWords(used: VocabWord[], learnerTurns: { id: string; text: string }[], findings: ConversationFinding[]): VocabWord[] {
+  const turnIds = new Set(learnerTurns.map((t) => t.id));
+  const turns = learnerTurns.map((t) => {
+    const words = textWords(t.text).map((w) => w.toLowerCase());
+    const mistakes: WordRange[] = [];
+    let unlocated = false;
+    for (const f of findings) {
+      if (f.turnId !== t.id && turnIds.has(f.turnId)) continue;
+      const wrong = textWords(f.original).map((w) => w.toLowerCase());
+      if (wrong.length === 0) continue; // punctuation only
+      const at = words.flatMap((_, i) => (wrong.every((w, j) => words[i + j] === w) ? [{ start: i, end: i + wrong.length }] : []));
+      mistakes.push(...at);
+      if (at.length === 0 && f.turnId === t.id) unlocated = true;
+    }
+    return { text: t.text, mistakes, unlocated };
+  });
+  const named = (w: VocabWord) =>
+    findings.some((f) => [f.original, f.corrected, /^\s*vocab:(.*)$/i.exec(f.category)?.[1] ?? ""].some((text) => usesHeadword(w.headword, text)));
+  const usedCleanly = (w: VocabWord) =>
+    turns.some((t) => !t.unlocated && usesOf(w, t.text).some((u) => t.mistakes.every((m) => u.start - m.end >= NEAR_WORDS || m.start - u.end >= NEAR_WORDS)));
+  return used.filter((w) => !named(w) && usedCleanly(w));
 }
 
 export interface FinishWarmupDeps {
@@ -104,10 +137,8 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
 
   const learnerTurns = state.turns.filter((t) => t.role === "learner");
   const found = usedTargetWords(vocab, learnerTurns.map((t) => t.text));
-  const sameSpelling = found.length
-    ? await db.vocabItem.findMany({ where: { headword: { in: found.map((v) => v.headword) } }, select: vocabSelect })
-    : [];
-  const usedWords = withoutLowerHomographs(found, sameSpelling);
+  const entries = found.length ? await db.vocabItem.findMany({ where: { headword: { in: spellingsToCheck(found) } }, select: vocabSelect }) : [];
+  const usedWords = withoutEasierReadings(found, entries);
 
   const args = conversationAnalysisPrompt({
     level,
@@ -200,7 +231,7 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
     const answered = await errorDb.exercise.findMany({ where: { lessonId, answeredAt: { not: null } }, select: { result: true } });
     const decided = creditedByExercises(answered);
     const vocabCredit: string[] = [];
-    for (const w of creditableWords(usedWords, normalized)) {
+    for (const w of creditableWords(usedWords, learnerTurns, analysis.findings)) {
       if (decided.has(w.id)) continue;
       const row = await errorDb.vocabItem.findUnique({ where: { id: w.id }, select: { status: true, correctStreak: true } });
       if (!row) continue;
