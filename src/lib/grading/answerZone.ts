@@ -81,6 +81,40 @@ export function nextVocabState(
   return { status: correctStreak >= KNOWN_STREAK ? "KNOWN" : "LEARNING", correctStreak };
 }
 
+/** The VocabItem update for one answer: next state, lastSeenAt, and masteredAt only when it changes. */
+export function vocabUpdate(
+  cur: { status: VocabStatusName; correctStreak: number },
+  correct: boolean,
+  now: Date,
+): { status: VocabStatusName; correctStreak: number; lastSeenAt: Date; masteredAt?: Date | null } {
+  const next = { ...nextVocabState(cur, correct), lastSeenAt: now };
+  if (next.status !== "KNOWN") return { ...next, masteredAt: null };
+  return cur.status === "KNOWN" ? next : { ...next, masteredAt: now };
+}
+
+/** Ids of the words the answered exercises of a lesson have already decided (`Exercise.result`). */
+export function creditedByExercises(exercises: { result: unknown }[]): Set<string> {
+  return new Set(exercises.flatMap((e) => ((e.result as { vocabCredit?: VocabOutcome[] } | null)?.vocabCredit ?? []).map((v) => v.id)));
+}
+
+/** Ids of the words credited from the lesson's conversations (`ConversationSession.review`, M5d). */
+export function creditedBySpeech(sessions: { review: unknown }[]): Set<string> {
+  return new Set(
+    sessions.flatMap((s) => {
+      const ids = (s.review as { vocabCredit?: unknown } | null)?.vocabCredit;
+      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+    }),
+  );
+}
+
+/**
+ * A word credited from speech earns no second correct credit in the same lesson; a wrong answer
+ * still counts - speech must not hide a gap.
+ */
+export function withoutSpoken(outcomes: VocabOutcome[], spoken: ReadonlySet<string>): VocabOutcome[] {
+  return outcomes.filter((o) => !(o.correct && spoken.has(o.id)));
+}
+
 /** Once per word per lesson: the first graded exercise decides. */
 export function withoutCredited(outcomes: VocabOutcome[], credited: ReadonlySet<string>): VocabOutcome[] {
   return outcomes.filter((o) => !credited.has(o.id));

@@ -5,7 +5,7 @@
 import type { PrismaClient } from "@prisma/client";
 import type { ConversationDb } from "./session";
 
-export type AnalyzeFakeDb = ConversationDb & Pick<PrismaClient, "errorRecord" | "$transaction">;
+export type AnalyzeFakeDb = ConversationDb & Pick<PrismaClient, "errorRecord" | "exercise" | "$transaction">;
 
 export interface FakeSession {
   id: string;
@@ -65,7 +65,9 @@ export interface FakeState {
   profile: { level: string; interests: string } | null;
   grammarTopics: FakeGrammarTopic[];
   /** Defaults: pos "noun", cefrLevel "B1". */
-  vocab: { id: string; headword: string; pos?: string; cefrLevel?: string }[];
+  vocab: { id: string; headword: string; pos?: string; cefrLevel?: string; status?: string; correctStreak?: number; lastSeenAt?: Date | null; masteredAt?: Date | null }[];
+  /** Answered exercises of a lesson (only what the credit rule reads). */
+  exercises: { lessonId: string; result: unknown }[];
   errorRecords: FakeErrorRecord[];
   /** Records the order of write calls ("turn.create:learner", "turn.delete", "session.update:STATUS", ...). */
   log: string[];
@@ -100,6 +102,7 @@ export function makeFakeDb(init: Partial<FakeState> = {}): { db: AnalyzeFakeDb; 
     profile: { level: "B1", interests: "hiking, films" },
     grammarTopics: [],
     vocab: [],
+    exercises: [],
     errorRecords: [],
     log: [],
     ...init,
@@ -208,6 +211,20 @@ export function makeFakeDb(init: Partial<FakeState> = {}): { db: AnalyzeFakeDb; 
         state.vocab
           .filter((v) => (!where.id || where.id.in.includes(v.id)) && (!where.headword || where.headword.in.includes(v.headword)))
           .map((v) => ({ pos: "noun", cefrLevel: "B1", ...v })),
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const row = state.vocab.find((v) => v.id === where.id);
+        return row ? { status: "NEW", correctStreak: 0, ...row } : null;
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Partial<FakeState["vocab"][number]> }) => {
+        const row = state.vocab.find((v) => v.id === where.id);
+        if (!row) throw new Error("Record to update not found");
+        Object.assign(row, data);
+        state.log.push("vocabItem.update");
+        return { ...row };
+      },
+    },
+    exercise: {
+      findMany: async ({ where }: { where: { lessonId: string } }) => state.exercises.filter((e) => e.lessonId === where.lessonId),
     },
     errorRecord: {
       findFirst: async ({ where, select }: { where: { lessonId: string; grammarTopicId: string | null; category: string }; select?: Record<string, boolean> }) => {

@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { completeWrittenBlockIfDone } from "../curriculum/completeLesson";
 import { nextErrorState } from "../review/schedule";
-import { nextVocabState, withoutCredited, type VocabStatusName } from "./answerZone";
+import { creditedByExercises, creditedBySpeech, vocabUpdate, withoutCredited, withoutSpoken, type VocabStatusName } from "./answerZone";
 import type { Answer, ErrorEntry, GradeResult, VocabOutcome } from "./types";
 
 export type RecordAnswerDb = Pick<PrismaClient, "$transaction">;
@@ -38,11 +38,12 @@ export async function recordAnswer(db: RecordAnswerDb, input: RecordInput): Prom
       where: { lessonId: input.lessonId, answeredAt: { not: null }, NOT: { id: input.exerciseId } },
       select: { result: true },
     });
-    const credited = new Set<string>();
-    for (const o of others) {
-      for (const v of (o.result as { vocabCredit?: VocabOutcome[] } | null)?.vocabCredit ?? []) credited.add(v.id);
-    }
-    const result: GradeResult = { ...input.result, vocabCredit: withoutCredited(input.vocab, credited) };
+    const sessions = await tx.conversationSession.findMany({
+      where: { lessonId: input.lessonId, status: "ANALYZED" },
+      select: { review: true },
+    });
+    const vocabCredit = withoutSpoken(withoutCredited(input.vocab, creditedByExercises(others)), creditedBySpeech(sessions));
+    const result: GradeResult = { ...input.result, vocabCredit };
     const { type: _type, ...raw } = input.answer;
 
     const updated = await tx.exercise.updateMany({
@@ -62,12 +63,8 @@ export async function recordAnswer(db: RecordAnswerDb, input: RecordInput): Prom
     for (const v of result.vocabCredit) {
       const row = await tx.vocabItem.findUnique({ where: { id: v.id }, select: { status: true, correctStreak: true } });
       if (!row) continue;
-      const next = nextVocabState({ status: row.status as VocabStatusName, correctStreak: row.correctStreak }, v.correct);
-      const masteredAt = next.status === "KNOWN" ? (row.status === "KNOWN" ? undefined : input.now) : null;
-      await tx.vocabItem.update({
-        where: { id: v.id },
-        data: { ...next, lastSeenAt: input.now, ...(masteredAt !== undefined ? { masteredAt } : {}) },
-      });
+      const cur = { status: row.status as VocabStatusName, correctStreak: row.correctStreak };
+      await tx.vocabItem.update({ where: { id: v.id }, data: vocabUpdate(cur, v.correct, input.now) });
     }
 
     if (input.review) {

@@ -16,7 +16,7 @@ const input = (over: Partial<RecordInput> = {}): RecordInput => ({
   now, ...over,
 });
 
-function fakeDb(over: { others?: unknown[]; count?: number; vocabRow?: unknown; existingError?: unknown; reviewedError?: unknown } = {}) {
+function fakeDb(over: { others?: unknown[]; sessions?: unknown[]; count?: number; vocabRow?: unknown; existingError?: unknown; reviewedError?: unknown } = {}) {
   const log: string[] = [];
   const calls: Record<string, unknown[]> = {};
   const rec = (name: string, value: unknown) =>
@@ -32,6 +32,7 @@ function fakeDb(over: { others?: unknown[]; count?: number; vocabRow?: unknown; 
       return [];
     }),
     exercise: { findMany: rec("exercise.findMany", over.others ?? []), updateMany: rec("exercise.updateMany", { count: over.count ?? 1 }) },
+    conversationSession: { findMany: rec("conversationSession.findMany", over.sessions ?? []) },
     lesson: { updateMany: rec("lesson.updateMany", { count: 1 }), findUnique: rec("lesson.findUnique", null) },
     vocabItem: { findUnique: rec("vocabItem.findUnique", over.vocabRow ?? { status: "KNOWN", correctStreak: 4 }), update: rec("vocabItem.update", {}) },
     errorRecord: {
@@ -51,7 +52,7 @@ describe("recordAnswer", () => {
     const out = await recordAnswer(f.db, input());
     expect(out).toMatchObject({ recorded: true });
     expect(f.log).toEqual([
-      "exercise.findMany", "exercise.updateMany", "lesson.updateMany",
+      "exercise.findMany", "conversationSession.findMany", "exercise.updateMany", "lesson.updateMany",
       "vocabItem.findUnique", "vocabItem.update", "errorRecord.findFirst", "errorRecord.create",
       "$queryRaw", "lesson.findUnique",
     ]);
@@ -86,7 +87,7 @@ describe("recordAnswer", () => {
   it("does nothing when the exercise was answered meanwhile", async () => {
     const f = fakeDb({ count: 0 });
     expect(await recordAnswer(f.db, input())).toEqual({ recorded: false });
-    expect(f.log).toEqual(["exercise.findMany", "exercise.updateMany"]);
+    expect(f.log).toEqual(["exercise.findMany", "conversationSession.findMany", "exercise.updateMany"]);
   });
 
   it("checks the written block after recording, inside the transaction (lock, then read)", async () => {
@@ -120,6 +121,31 @@ describe("recordAnswer / vocab mastery", () => {
     const f = fakeDb({ vocabRow: { status: "KNOWN", correctStreak: 4 } });
     await recordAnswer(f.db, input({ vocab: [{ id: "v1", correct: false }] }));
     expect(f.calls["vocabItem.update"][0]).toEqual({ where: { id: "v1" }, data: { status: "LEARNING", correctStreak: 0, lastSeenAt: now, masteredAt: null } });
+  });
+});
+
+describe("recordAnswer / words credited from the conversation", () => {
+  const spoken = { sessions: [{ review: { vocabCredit: ["v1"] } }], vocabRow: { status: "LEARNING", correctStreak: 1 } };
+
+  it("a correct answer does not count twice", async () => {
+    const f = fakeDb(spoken);
+    const out = await recordAnswer(f.db, input({ vocab: [{ id: "v1", correct: true }, { id: "v2", correct: true }] }));
+    expect(f.calls["vocabItem.update"]).toHaveLength(1);
+    expect(f.calls["vocabItem.update"][0]).toMatchObject({ where: { id: "v2" } });
+    expect(out.recorded && out.result.vocabCredit).toEqual([{ id: "v2", correct: true }]);
+    expect(f.calls["conversationSession.findMany"][0]).toEqual({ where: { lessonId: "L1", status: "ANALYZED" }, select: { review: true } });
+  });
+
+  it("a wrong answer still counts", async () => {
+    const f = fakeDb(spoken);
+    await recordAnswer(f.db, input({ vocab: [{ id: "v1", correct: false }] }));
+    expect(f.calls["vocabItem.update"][0]).toMatchObject({ data: { status: "LEARNING", correctStreak: 0 } });
+  });
+
+  it.each([[null], [{ topIssues: [] }], [{ vocabCredit: "v1" }]])("review %j gives no spoken credit", async (review) => {
+    const f = fakeDb({ ...spoken, sessions: [{ review }] });
+    await recordAnswer(f.db, input({ vocab: [{ id: "v1", correct: true }] }));
+    expect(f.calls["vocabItem.update"][0]).toMatchObject({ data: { correctStreak: 2 } });
   });
 });
 

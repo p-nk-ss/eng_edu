@@ -66,7 +66,7 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
   `import "dotenv/config"`; enums must be one-value-per-line. Driver adapters are GA (no preview flag).
 - **Mastery/SRS attribution is lesson-grained** — no `Exercise→GrammarTopic/VocabItem` FK. Topic
   accuracy = the lesson's written-block accuracy (one focus per lesson); vocab streaks update from
-  `Exercise.content.vocab` ids. See `SPEC.md` §Spaced repetition.
+  `Exercise.content.vocab` ids and from target words used cleanly in the conversation (M5d). See `SPEC.md` §Spaced repetition.
 - **`AgentSDKProvider`**: `query()` reads the final `result` (NOT `text`) and throws on error
   subtypes; tool lockdown is via `canUseTool` deny + `maxTurns:1` (not `allowedTools:[]`).
 - **Curriculum data has NO thematic categories** (CEFR-J vocab v1.5) → `VocabItem.topic=null`.
@@ -171,7 +171,10 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     nothing stored; like the rest of the review it is not shown again after a reload;
     (3) ✅ "What went well" (praise from the same analysis call, quotes verified by code in
     `src/lib/conversation/strengths.ts`) and "Target words you used" (`src/lib/conversation/usedWords.ts`),
-    stored as optional fields of `ConversationSession.review`.
+    stored as optional fields of `ConversationSession.review`;
+    (4) ✅ those words get one correct vocabulary credit when no mistake touches them
+    (`ConversationSession.review.vocabCredit`); at most one correct credit per word per lesson across
+    speech and exercises, a later wrong exercise answer still counts.
 - M6 Scenarios + wrap-up.
 
 ## Dev guidelines

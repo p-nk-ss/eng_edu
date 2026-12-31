@@ -47,6 +47,8 @@ export interface WarmupReview {
   strengths?: ConversationStrength[];
   /** M5d: the lesson's target words the learner used. */
   usedWords?: TargetWord[];
+  /** M5d: ids of the used words that got a correct vocabulary credit. */
+  vocabCredit?: string[];
 }
 
 export interface WarmupTurn {

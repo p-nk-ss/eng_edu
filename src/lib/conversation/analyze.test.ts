@@ -5,7 +5,7 @@ vi.mock("../db", () => ({ prisma: {} }));
 
 import type { ConversationAnalysis } from "../prompts/conversationAnalysis";
 import { makeFakeDb, type FakeState } from "./fakeConversationDb";
-import { AnalysisUnavailableError, finishWarmup } from "./analyze";
+import { AnalysisUnavailableError, creditableWords, finishWarmup } from "./analyze";
 
 const INTRO = "Hi! Let us talk about your working day and what you enjoy about it.";
 const NOW = new Date("2026-10-04T10:00:00.000Z");
@@ -80,7 +80,7 @@ describe("finishWarmup - happy path", () => {
 
     expect(analyse).toHaveBeenCalledTimes(1);
     expect(res.status).toBe("ANALYZED");
-    expect(res.review).toEqual({ topIssues: happyAnalysis.topIssues, counts: { minor: 0, moderate: 1, major: 2 }, errorsAdded: 2, strengths: [], usedWords: [] });
+    expect(res.review).toEqual({ topIssues: happyAnalysis.topIssues, counts: { minor: 0, moderate: 1, major: 2 }, errorsAdded: 2, strengths: [], usedWords: [], vocabCredit: [] });
 
     const l1 = res.turns.find((t) => t.id === "l1")!;
     const l2 = res.turns.find((t) => t.id === "l2")!;
@@ -234,6 +234,64 @@ describe("finishWarmup - what went well", () => {
   it("accepts a quote that differs only in punctuation", async () => {
     const res = await finish({ strengths: [{ turnId: "l2", quote: "\u201cAll good no mistakes here.\u201d", note: "n" }] });
     expect(res.review?.strengths).toHaveLength(1);
+  });
+});
+
+describe("creditableWords", () => {
+  const finding = (original: string, category: string) =>
+    ({ turnId: "l1", original, corrected: "x", explanation: "e", category, severity: "minor" as const, grammarTopicId: null });
+  const words = [{ id: "v1", headword: "deadline" }, { id: "v2", headword: "colour/color" }, { id: "v3", headword: "report" }];
+
+  it("drops words a mistake touches, by its text or its vocab label", () => {
+    expect(creditableWords(words, [finding("two deadline", "general"), finding("thing", "Vocab: Color")])).toEqual([words[2]]);
+    expect(creditableWords(words, [])).toEqual(words);
+  });
+});
+
+describe("finishWarmup - vocabulary credit", () => {
+  const lesson = { ...lessonWithTopic, plan: { ...lessonWithTopic.plan, meta: { grammarTopicId: "g1", vocabIds: ["v1", "v2"] } } };
+  // the learner says "all good, no mistakes here" and "I have a deadline tommorow"
+  const setup = (over: Partial<FakeState> = {}) =>
+    setupActiveSession({ lessons: [lesson], vocab: [{ id: "v1", headword: "deadline" }, { id: "v2", headword: "mistake" }], ...over });
+  const withFinding: ConversationAnalysis = {
+    findings: [{ turnId: "l3", original: "a deadline", corrected: "the deadline", explanation: "e", category: "x", severity: "minor", grammarTopicId: null }],
+    topIssues: [],
+    strengths: [],
+  };
+  const word = (fake: ReturnType<typeof setup>, id: string) => fake.state.vocab.find((v) => v.id === id);
+
+  it("credits a word used cleanly, once; a word inside a mistake stays as it was", async () => {
+    const fake = setup();
+    const analyse = vi.fn().mockResolvedValue(withFinding);
+    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    expect(res.review?.vocabCredit).toEqual(["v2"]);
+    expect(res.review?.usedWords?.map((w) => w.id)).toEqual(["v1", "v2"]);
+    expect(word(fake, "v2")).toMatchObject({ status: "LEARNING", correctStreak: 1, lastSeenAt: NOW });
+    expect(word(fake, "v1")?.correctStreak).toBeUndefined();
+
+    await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    expect(word(fake, "v2")?.correctStreak).toBe(1);
+  });
+
+  it("two finishes at once credit once", async () => {
+    const fake = setup();
+    const analyse = vi.fn().mockResolvedValue(withFinding);
+    await Promise.all([1, 2].map(() => finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW })));
+    expect(word(fake, "v2")?.correctStreak).toBe(1);
+  });
+
+  it("keeps masteredAt of a word already KNOWN", async () => {
+    const before = new Date("2026-01-01T00:00:00Z");
+    const fake = setup({ vocab: [{ id: "v2", headword: "mistake", status: "KNOWN", correctStreak: 3, masteredAt: before }] });
+    await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(withFinding), now: NOW });
+    expect(word(fake, "v2")).toMatchObject({ status: "KNOWN", correctStreak: 4, masteredAt: before });
+  });
+
+  it("does not credit a word an exercise of this lesson has already decided", async () => {
+    const fake = setup({ exercises: [{ lessonId: "L1", result: { vocabCredit: [{ id: "v2", correct: false }] } }, { lessonId: "L1", result: null }] });
+    const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(withFinding), now: NOW });
+    expect(res.review?.vocabCredit).toEqual([]);
+    expect(word(fake, "v2")?.correctStreak).toBeUndefined();
   });
 });
 

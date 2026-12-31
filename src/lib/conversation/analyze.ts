@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { completeJson } from "@/lib/llm";
 import type { CompleteArgs } from "../llm/types";
 import { appendExample } from "../grading/recordAnswer";
+import { creditedByExercises, vocabUpdate, type VocabStatusName } from "../grading/answerZone";
 import { clip } from "../grading/errorEntries";
 import type { LessonPlan } from "../lesson/createLesson";
 import {
@@ -24,11 +25,11 @@ import {
   type WarmupTurn,
 } from "./session";
 import { verifiedStrengths } from "./strengths";
-import { usedTargetWords, withoutLowerHomographs } from "./usedWords";
+import { usedTargetWords, usesHeadword, withoutLowerHomographs, type TargetWord } from "./usedWords";
 
 const DAY_MS = 86_400_000;
 
-export type AnalyzeDb = ConversationDb & Pick<PrismaClient, "errorRecord" | "$transaction">;
+export type AnalyzeDb = ConversationDb & Pick<PrismaClient, "errorRecord" | "exercise" | "$transaction">;
 
 const defaultAnalyzeDb = (): AnalyzeDb => defaultDb() as AnalyzeDb;
 
@@ -50,6 +51,13 @@ export function errorCategoryOf(category: string): string {
   return word ? `vocab: ${word}` : "general";
 }
 
+/** The used words no mistake touches, neither in its text nor in its `vocab: <word>` label. */
+export function creditableWords(used: TargetWord[], findings: ConversationFinding[]): TargetWord[] {
+  return used.filter(
+    (w) => !findings.some((f) => usesHeadword(w.headword, f.original) || usesHeadword(w.headword, /^\s*vocab:(.*)$/i.exec(f.category)?.[1] ?? "")),
+  );
+}
+
 export interface FinishWarmupDeps {
   db?: AnalyzeDb;
   analyse?: (args: CompleteArgs) => Promise<ConversationAnalysis>;
@@ -65,7 +73,8 @@ export interface FinishWarmupDeps {
  *   ANALYZED; if another finish already analysed it, nothing is written and the stored state is
  *   returned), then writes each learner turn's `corrections`, upserts an ErrorRecord per `major`
  *   finding (find-then-update/create, same as recordAnswer.ts; category = topic title, `vocab: <word>`
- *   or `general`), and stores the review and endedAt.
+ *   or `general`), gives each target word used without a mistake one correct vocabulary credit
+ *   (unless an exercise of this lesson already decided it), and stores the review and endedAt.
  */
 export async function finishWarmup(lessonId: string, action: "review" | "skip", deps: FinishWarmupDeps = {}): Promise<WarmupState> {
   const db = deps.db ?? defaultAnalyzeDb();
@@ -140,7 +149,7 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
     .filter((f) => f.severity === "major")
     .map((f) => ({ ...f, recordCategory: f.grammarTopicId !== null ? f.category : errorCategoryOf(f.category) }));
 
-  const reviewWithoutCount: Omit<WarmupReview, "errorsAdded"> = {
+  const reviewBase: Omit<WarmupReview, "errorsAdded" | "vocabCredit"> = {
     topIssues: analysis.topIssues,
     counts,
     strengths: verifiedStrengths(analysis.strengths, learnerTurns, normalized),
@@ -188,7 +197,19 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
       }
     }
 
-    const finalReview: WarmupReview = { ...reviewWithoutCount, errorsAdded };
+    const answered = await errorDb.exercise.findMany({ where: { lessonId, answeredAt: { not: null } }, select: { result: true } });
+    const decided = creditedByExercises(answered);
+    const vocabCredit: string[] = [];
+    for (const w of creditableWords(usedWords, normalized)) {
+      if (decided.has(w.id)) continue;
+      const row = await errorDb.vocabItem.findUnique({ where: { id: w.id }, select: { status: true, correctStreak: true } });
+      if (!row) continue;
+      const cur = { status: row.status as VocabStatusName, correctStreak: row.correctStreak };
+      await errorDb.vocabItem.update({ where: { id: w.id }, data: vocabUpdate(cur, true, now) });
+      vocabCredit.push(w.id);
+    }
+
+    const finalReview: WarmupReview = { ...reviewBase, errorsAdded, vocabCredit };
     await errorDb.conversationSession.update({
       where: { id: session.id },
       data: { status: "ANALYZED", review: finalReview as unknown as Prisma.InputJsonValue, endedAt: now },

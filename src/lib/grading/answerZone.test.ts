@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import type { ExerciseContent } from "../lesson/exerciseSchemas";
 import { FIXTURE_VOCAB, VALID_EXERCISES as E } from "../lesson/fixtures";
-import { nextVocabState, vocabOutcomes, withoutCredited } from "./answerZone";
+import { nextVocabState, vocabOutcomes, vocabUpdate, withoutCredited, withoutSpoken } from "./answerZone";
 
 const ok = { isCorrect: true, parts: [{ correct: true, given: "", expected: "" }] };
 const bad = { isCorrect: false, parts: [{ correct: false, given: "", expected: "" }] };
@@ -97,5 +97,21 @@ describe("nextVocabState", () => {
 describe("withoutCredited", () => {
   it("drops words already credited in this lesson", () => {
     expect(withoutCredited([{ id: "v1", correct: true }, { id: "v2", correct: false }], new Set(["v1"]))).toEqual([{ id: "v2", correct: false }]);
+  });
+});
+
+describe("vocabUpdate", () => {
+  const now = new Date("2026-12-31T10:00:00Z");
+  it("sets masteredAt on becoming KNOWN, leaves it while KNOWN, clears it on demotion", () => {
+    expect(vocabUpdate({ status: "LEARNING", correctStreak: 2 }, true, now)).toEqual({ status: "KNOWN", correctStreak: 3, lastSeenAt: now, masteredAt: now });
+    expect(vocabUpdate({ status: "KNOWN", correctStreak: 3 }, true, now)).toEqual({ status: "KNOWN", correctStreak: 4, lastSeenAt: now });
+    expect(vocabUpdate({ status: "KNOWN", correctStreak: 3 }, false, now)).toEqual({ status: "LEARNING", correctStreak: 0, lastSeenAt: now, masteredAt: null });
+  });
+});
+
+describe("withoutSpoken", () => {
+  it("drops only correct outcomes of words credited from speech", () => {
+    const outcomes = [{ id: "a", correct: true }, { id: "b", correct: false }, { id: "c", correct: true }];
+    expect(withoutSpoken(outcomes, new Set(["a", "b"]))).toEqual([{ id: "b", correct: false }, { id: "c", correct: true }]);
   });
 });
