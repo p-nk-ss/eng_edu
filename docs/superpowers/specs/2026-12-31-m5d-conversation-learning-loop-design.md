@@ -104,6 +104,10 @@ Each item is independently shippable and has its own plan in `docs/superpowers/p
   comes first; if fewer than 8 keep their mistake, the item stops there.
 - No expected text is ever sent to the recogniser: it would bias the result and hide mistakes.
 - Audio goes to localhost only, is never stored and never logged.
+- **Trial, 2026-12-31, synthetic voice only (decision still open):** whisper.cpp b5907, CPU build, 8
+  threads, the ten sentences spoken by a Windows voice, LM Studio not loaded. small.en (q5_1): 10 of 10
+  mistakes kept, slowest 1.8 s. medium.en (q5_0): 10 of 10, slowest 5.5 s, too slow. A clear synthetic
+  voice is easier than a learner's, so the gate is decided on the owner's recordings.
 
 ## Unchanged rules
 

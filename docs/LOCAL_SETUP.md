@@ -202,6 +202,29 @@ or localhost". Typing and the Kokoro voice still work over plain http.
 
 ---
 
+## 2b. Local Whisper trial (M5d item 8 - not used by the app yet)
+
+whisper.cpp runs portable from `.whisper/` (git-ignored). The official Windows release has no Vulkan
+build, so this is the CPU build; the small model is fast enough on it.
+
+```powershell
+New-Item -ItemType Directory -Force .whisper\bin, .whisper\models, .whisper\trial
+curl.exe -L -o .whisper\whisper.zip https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip
+Expand-Archive .whisper\whisper.zip .whisper\zip
+Copy-Item .whisper\zip\Release\whisper-server.exe, .whisper\zip\Release\whisper.dll, .whisper\zip\Release\ggml*.dll .whisper\bin
+curl.exe -L -o .whisper\models\ggml-small.en-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin
+
+# start the server (leave it running); run this from PowerShell, Git Bash rewrites the last path
+.whisper\bin\whisper-server.exe -m .whisper\models\ggml-small.en-q5_1.bin --host 127.0.0.1 --port 8081 -t 8 --inference-path /v1/audio/transcriptions
+
+# in a second terminal: transcribe .whisper\trial\01.wav ... 10.wav
+npm run stt:trial
+```
+
+Without recordings `npm run stt:trial` prints the ten sentences to read. Any WAV sample rate works.
+
+---
+
 ## 3. Environment variables
 
 Put these in `.env.local` at the project root:

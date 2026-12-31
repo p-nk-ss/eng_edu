@@ -25,7 +25,8 @@
     "answer:check": "tsx scripts/answer-preview.ts",
     "lessons:backfill": "tsx scripts/backfill-lessons.ts",
     "conversation:try": "tsx scripts/conversation-try.ts",
-    "voice:bench": "tsx scripts/voice-bench.ts"
+    "voice:bench": "tsx scripts/voice-bench.ts",
+    "stt:trial": "tsx scripts/stt-trial.ts"
   },
   "dependencies": {
     "next": "15.5.20",
