@@ -47,12 +47,23 @@ export interface FakeErrorRecord {
   masteredAt: Date | null;
 }
 
+export interface FakeGrammarTopic {
+  id: string;
+  title: string | null;
+  name: string;
+  description: string | null;
+  /** Defaults: "B1", true, 0. */
+  cefrLevel?: string;
+  teachable?: boolean;
+  sortOrder?: number;
+}
+
 export interface FakeState {
   lessons: FakeLesson[];
   sessions: FakeSession[];
   turns: FakeTurn[];
   profile: { level: string; interests: string } | null;
-  grammarTopics: { id: string; title: string | null; name: string; description: string | null }[];
+  grammarTopics: FakeGrammarTopic[];
   vocab: { id: string; headword: string }[];
   errorRecords: FakeErrorRecord[];
   /** Records the order of write calls ("turn.create:learner", "turn.delete", "session.update:STATUS", ...). */
@@ -186,6 +197,10 @@ export function makeFakeDb(init: Partial<FakeState> = {}): { db: AnalyzeFakeDb; 
     },
     grammarTopic: {
       findUnique: async ({ where }: { where: { id: string } }) => state.grammarTopics.find((g) => g.id === where.id) ?? null,
+      findMany: async ({ where }: { where: { teachable: boolean; cefrLevel: { in: string[] } } }) =>
+        state.grammarTopics
+          .filter((g) => (g.teachable ?? true) === where.teachable && where.cefrLevel.in.includes(g.cefrLevel ?? "B1"))
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id.localeCompare(b.id)),
     },
     vocabItem: {
       findMany: async ({ where }: { where: { id: { in: string[] } } }) => state.vocab.filter((v) => where.id.in.includes(v.id)),
