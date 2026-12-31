@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { WarmupState } from "@/lib/conversation/session";
+import type { ConversationState } from "@/lib/conversation/session";
 import { TYPE_LABELS, toExerciseView } from "@/lib/lesson/lessonView";
 import { VALID_EXERCISES as E } from "@/lib/lesson/fixtures";
 import type { PlayerLesson } from "@/lib/lesson/loadLesson";
@@ -9,7 +9,7 @@ import { LessonPlayer } from "./LessonPlayer";
 
 // The panel has its own tests; here it is a stub whose "Done" fires onDone twice (as StrictMode may).
 vi.mock("./conversation/ConversationPanel", () => ({
-  ConversationPanel: ({ lessonId, initial, onDone }: { lessonId: string; initial: WarmupState; onDone: () => void }) => (
+  ConversationPanel: ({ lessonId, initial, onDone }: { lessonId: string; initial: ConversationState; onDone: () => void }) => (
     <section>
       <p>{`Conversation panel ${lessonId} ${initial.status ?? "new"}`}</p>
       <button type="button" onClick={() => { onDone(); onDone(); }}>Done</button>
@@ -19,7 +19,7 @@ vi.mock("./conversation/ConversationPanel", () => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-const EMPTY_WARMUP: WarmupState = { status: null, turns: [], review: null };
+const EMPTY_WARMUP: ConversationState = { status: null, turns: [], review: null };
 const NO_WARMUP: PlayerLesson["warmup"] = { available: false, theme: "Work & careers", state: EMPTY_WARMUP };
 
 const grade = (exerciseId: string, isCorrect: boolean): GradeResult => ({
@@ -275,7 +275,7 @@ describe("LessonPlayer", () => {
 });
 
 describe("LessonPlayer warm-up conversation", () => {
-  const analyzed: WarmupState = {
+  const analyzed: ConversationState = {
     status: "ANALYZED",
     turns: [
       { id: "p0", role: "partner", text: "Hi!", turnIndex: 0, quickFix: null, corrections: null },
@@ -286,7 +286,7 @@ describe("LessonPlayer warm-up conversation", () => {
     review: null,
   };
   const withWarmup = (
-    state: WarmupState,
+    state: ConversationState,
     opts: { review?: (GradeResult | null)[]; written?: (GradeResult | null)[]; available?: boolean } = {},
   ): PlayerLesson => {
     const { review = [], written = [null], available = true } = opts;
@@ -321,7 +321,7 @@ describe("LessonPlayer warm-up conversation", () => {
     expect(screen.getByText("Exercise 1 of 2")).toBeInTheDocument();
     expect(screen.getByText("Review - a mistake from an earlier lesson")).toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: /multiple choice|choose/i }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/conversation?lessonId=L1"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/conversation?lessonId=L1&mode=WARMUP"));
     expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/conversation"))).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("radio", { name: /had finished/ }));
@@ -355,7 +355,7 @@ describe("LessonPlayer warm-up conversation", () => {
   });
 
   it("resumes an ACTIVE conversation directly while no exercise is answered; skips it once a review item is answered", () => {
-    const active: WarmupState = { status: "ACTIVE", turns: [], review: null };
+    const active: ConversationState = { status: "ACTIVE", turns: [], review: null };
     const { unmount } = render(<LessonPlayer lesson={withWarmup(active, { review: [null] })} />);
     start();
     expect(panel()).toHaveTextContent("Conversation panel L1 ACTIVE");

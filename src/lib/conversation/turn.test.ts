@@ -7,7 +7,7 @@ vi.mock("@/lib/llm", () => ({ stream: vi.fn(), complete: vi.fn(async () => "{\"f
 import type { CompleteArgs } from "../llm/types";
 import { makeFakeDb, type FakeState } from "./fakeConversationDb";
 import { MAX_TURN_CHARS } from "./rules";
-import { LessonNotFoundError, PartnerUnavailableError, startWarmup, TurnAbortedError, TurnRejectedError } from "./session";
+import { LessonNotFoundError, PartnerUnavailableError, startConversation, TurnAbortedError, TurnRejectedError } from "./session";
 import { __resetInFlight, runTurn } from "./turn";
 import { checkTurn } from "./quickFix";
 import type { QuickFix } from "../prompts/quickFix";
@@ -57,7 +57,7 @@ async function setup(extra: Partial<FakeState> = {}) {
     ],
     ...extra,
   });
-  await startWarmup("L1", fake.db);
+  await startConversation("L1", "WARMUP", fake.db);
   fake.state.log.length = 0;
   return fake;
 }
@@ -87,7 +87,7 @@ describe("runTurn - due mistake as a background target", () => {
   it("gives the partner the topic title, never the example", async () => {
     const { db } = await setup({ grammarTopics: topics, errorRecords: [due] });
     const stream = vi.fn((_args: CompleteArgs) => gen(["Nice."])());
-    await readAll(await runTurn("L1", "hello", { db, stream, now }));
+    await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream, now }));
     const system = stream.mock.calls[0][0].system;
     expect(system).toContain('the structure "Present Perfect" and the structure "Past Simple"');
     expect(system).not.toContain("goed");
@@ -97,7 +97,7 @@ describe("runTurn - due mistake as a background target", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db } = await setup({ grammarTopics: topics, errorRecords: [due] });
     vi.spyOn(db.errorRecord, "findFirst").mockRejectedValue(new Error("db down") as never);
-    expect(await readAll(await runTurn("L1", "hello", { db, stream: gen(["Nice."]), now }))).toBe(`${H}Nice.`);
+    expect(await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["Nice."]), now }))).toBe(`${H}Nice.`);
     vi.restoreAllMocks();
   });
 });
@@ -106,7 +106,7 @@ describe("runTurn - validation", () => {
   it("rejects empty and whitespace-only text as invalid", async () => {
     const { db } = await setup();
     for (const text of ["", "   \n "]) {
-      const err = await runTurn("L1", text, { db, stream: gen(["x"]) }).catch((e) => e);
+      const err = await runTurn("L1", "WARMUP", text, { db, stream: gen(["x"]) }).catch((e) => e);
       expect(err).toBeInstanceOf(TurnRejectedError);
       expect(err.reason).toBe("invalid");
     }
@@ -114,34 +114,34 @@ describe("runTurn - validation", () => {
 
   it(`rejects text longer than ${MAX_TURN_CHARS} chars as invalid`, async () => {
     const { db } = await setup();
-    const err = await runTurn("L1", "a".repeat(MAX_TURN_CHARS + 1), { db, stream: gen(["x"]) }).catch((e) => e);
+    const err = await runTurn("L1", "WARMUP", "a".repeat(MAX_TURN_CHARS + 1), { db, stream: gen(["x"]) }).catch((e) => e);
     expect(err).toBeInstanceOf(TurnRejectedError);
     expect(err.reason).toBe("invalid");
   });
 
   it("missing lesson -> LessonNotFoundError", async () => {
     const { db } = await setup();
-    await expect(runTurn("nope", "hello", { db, stream: gen(["x"]) })).rejects.toBeInstanceOf(LessonNotFoundError);
+    await expect(runTurn("nope", "WARMUP", "hello", { db, stream: gen(["x"]) })).rejects.toBeInstanceOf(LessonNotFoundError);
   });
 
   it("SKIPPED session -> closed", async () => {
     const { db, state } = await setup();
     state.sessions[0].status = "SKIPPED";
-    const err = await runTurn("L1", "hello", { db, stream: gen(["x"]) }).catch((e) => e);
+    const err = await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["x"]) }).catch((e) => e);
     expect(err).toBeInstanceOf(TurnRejectedError);
     expect(err.reason).toBe("closed");
   });
 
   it("no session yet -> closed", async () => {
     const { db } = makeFakeDb({ lessons: [lesson] });
-    const err = await runTurn("L1", "hello", { db, stream: gen(["x"]) }).catch((e) => e);
+    const err = await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["x"]) }).catch((e) => e);
     expect(err.reason).toBe("closed");
   });
 
   it("14 learner turns -> limit", async () => {
     const { db, state } = await setup();
     addLearnerTurns(state, 14);
-    const err = await runTurn("L1", "hello", { db, stream: gen(["x"]) }).catch((e) => e);
+    const err = await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["x"]) }).catch((e) => e);
     expect(err).toBeInstanceOf(TurnRejectedError);
     expect(err.reason).toBe("limit");
   });
@@ -157,7 +157,7 @@ describe("runTurn - streaming", () => {
       seenAtCall = state.turns.map((t) => ({ role: t.role, text: t.text, turnIndex: t.turnIndex }));
       return gen(["Oh nice", ", tell me", " more!"])();
     };
-    const s = await runTurn("L1", "  I work as a nurse.  ", { db, stream });
+    const s = await runTurn("L1", "WARMUP", "  I work as a nurse.  ", { db, stream });
     expect(seenAtCall).toEqual([
       { role: "partner", text: INTRO, turnIndex: 0 },
       { role: "learner", text: "I work as a nurse.", turnIndex: 1 },
@@ -193,7 +193,7 @@ describe("runTurn - streaming", () => {
       const { db, state } = await setup();
       addLearnerTurns(state, prior);
       const spy = vi.fn((a: CompleteArgs) => gen(["ok"])());
-      await readAll(await runTurn("L1", "hello", { db, stream: spy }));
+      await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream: spy }));
       expect(spy.mock.calls[0][0].system?.includes(WRAP)).toBe(expected);
     }
   });
@@ -212,7 +212,7 @@ describe("runTurn - streaming", () => {
       state.turns.push({ id: "lx", lessonId: "L1", sessionId: sid, role: "learner", text: "I test apps", turnIndex: 1, corrections: null, createdAt: new Date() });
       state.turns.push({ id: "px", lessonId: "L1", sessionId: sid, role: "partner", text: reply, turnIndex: 2, corrections: null, createdAt: new Date() });
       const spy = vi.fn((a: CompleteArgs) => gen(["ok"])());
-      await readAll(await runTurn("L1", "yes I do", { db, stream: spy, check: async () => null }));
+      await readAll(await runTurn("L1", "WARMUP", "yes I do", { db, stream: spy, check: async () => null }));
       expect(spy.mock.calls[0][0].system?.includes(NO_Q)).toBe(expected);
     }
   });
@@ -228,13 +228,13 @@ describe("runTurn - streaming", () => {
     add("l2", "learner", "cool", 3);
     add("p2", "partner", "Which apps?", 4);
     const spy = vi.fn((a: CompleteArgs) => gen(["ok"])());
-    await readAll(await runTurn("L1", "mobile ones", { db, stream: spy, check: async () => null }));
+    await readAll(await runTurn("L1", "WARMUP", "mobile ones", { db, stream: spy, check: async () => null }));
     expect(spy.mock.calls[0][0].system).not.toContain(NO_Q);
   });
 
   it("early failure removes the learner turn and marks the session UNAVAILABLE", async () => {
     const { db, state } = await setup();
-    const err = await runTurn("L1", "hello", { db, stream: gen(["never"], 0) }).catch((e) => e);
+    const err = await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["never"], 0) }).catch((e) => e);
     expect(err).toBeInstanceOf(PartnerUnavailableError);
     expect(state.turns).toHaveLength(1);
     expect(state.turns[0].role).toBe("partner");
@@ -248,14 +248,14 @@ describe("runTurn - streaming", () => {
       state.sessions[0].status = "SKIPPED"; // skip lands while the provider is being contacted
       return gen([], 0)();
     };
-    await expect(runTurn("L1", "hello", { db, stream })).rejects.toBeInstanceOf(PartnerUnavailableError);
+    await expect(runTurn("L1", "WARMUP", "hello", { db, stream })).rejects.toBeInstanceOf(PartnerUnavailableError);
     expect(state.sessions[0].status).toBe("SKIPPED");
   });
 
   it("a skip that lands while a turn streams is kept after the stream ends (UNAVAILABLE session)", async () => {
     const { db, state } = await setup();
     state.sessions[0].status = "UNAVAILABLE";
-    const s = await runTurn("L1", "hello", { db, stream: gen(["Hi", " there"]) });
+    const s = await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["Hi", " there"]) });
     state.sessions[0].status = "SKIPPED";
     expect(await readAll(s)).toBe(H + "Hi there");
     expect(state.sessions[0].status).toBe("SKIPPED");
@@ -268,11 +268,11 @@ describe("runTurn - streaming", () => {
       throw new Error("db down");
     };
     const stream = vi.fn(() => gen(["x"])());
-    await expect(runTurn("L1", "hello", { db, stream })).rejects.toThrow("db down");
+    await expect(runTurn("L1", "WARMUP", "hello", { db, stream })).rejects.toThrow("db down");
     expect(stream).not.toHaveBeenCalled();
     expect(state.turns.filter((t) => t.role === "learner")).toHaveLength(0);
     (db.profile as { findFirst: unknown }).findFirst = realFindFirst;
-    expect(await readAll(await runTurn("L1", "again", { db, stream: gen(["ok"]) }))).toBe(H + "ok");
+    expect(await readAll(await runTurn("L1", "WARMUP", "again", { db, stream: gen(["ok"]) }))).toBe(H + "ok");
   });
 
   it("early failure when the provider throws synchronously is also PartnerUnavailableError", async () => {
@@ -280,13 +280,13 @@ describe("runTurn - streaming", () => {
     const stream = () => {
       throw new Error("ECONNREFUSED");
     };
-    await expect(runTurn("L1", "hello", { db, stream })).rejects.toBeInstanceOf(PartnerUnavailableError);
+    await expect(runTurn("L1", "WARMUP", "hello", { db, stream })).rejects.toBeInstanceOf(PartnerUnavailableError);
     expect(state.turns).toHaveLength(1);
   });
 
   it("failure after one delta ends the stream with the marker and keeps the partial text (no marker) as the partner turn", async () => {
     const { db, state } = await setup();
-    const s = await runTurn("L1", "hello", { db, stream: gen(["Partial reply", " more"], 1) });
+    const s = await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["Partial reply", " more"], 1) });
     expect(await readAll(s)).toBe(H + "Partial reply\n[connection lost]");
     const partner = state.turns.filter((t) => t.role === "partner" && t.turnIndex === 2);
     expect(partner).toHaveLength(1);
@@ -296,38 +296,38 @@ describe("runTurn - streaming", () => {
 
   it("single-flight: a second turn while the first is unread is busy; after it completes a new turn is accepted", async () => {
     const { db, state } = await setup();
-    const first = await runTurn("L1", "one", { db, stream: gen(["a", "b"]) });
-    const err = await runTurn("L1", "two", { db, stream: gen(["x"]) }).catch((e) => e);
+    const first = await runTurn("L1", "WARMUP", "one", { db, stream: gen(["a", "b"]) });
+    const err = await runTurn("L1", "WARMUP", "two", { db, stream: gen(["x"]) }).catch((e) => e);
     expect(err).toBeInstanceOf(TurnRejectedError);
     expect(err.reason).toBe("busy");
     expect(state.turns.filter((t) => t.role === "learner")).toHaveLength(1);
     expect(await readAll(first)).toBe(H + "ab");
-    const second = await runTurn("L1", "two", { db, stream: gen(["c"]) });
+    const second = await runTurn("L1", "WARMUP", "two", { db, stream: gen(["c"]) });
     expect(await readAll(second)).toBe(H + "c");
     expect(state.turns.sort((a, b) => a.turnIndex - b.turnIndex).map((t) => t.text)).toEqual([INTRO, "one", "ab", "two", "c"]);
   });
 
   it("releases the guard after an early failure and after a consumer cancel", async () => {
     const { db } = await setup();
-    await runTurn("L1", "one", { db, stream: gen([], 0) }).catch(() => undefined);
-    const s = await runTurn("L1", "two", { db, stream: gen(["a", "b", "c"]) });
+    await runTurn("L1", "WARMUP", "one", { db, stream: gen([], 0) }).catch(() => undefined);
+    const s = await runTurn("L1", "WARMUP", "two", { db, stream: gen(["a", "b", "c"]) });
     await s.cancel();
-    const again = await runTurn("L1", "three", { db, stream: gen(["ok"]) });
+    const again = await runTurn("L1", "WARMUP", "three", { db, stream: gen(["ok"]) });
     expect(await readAll(again)).toBe(H + "ok");
   });
 
   it("releases the guard when the turn is rejected", async () => {
     const { db, state } = await setup();
     state.sessions[0].status = "SKIPPED";
-    await runTurn("L1", "one", { db, stream: gen(["a"]) }).catch(() => undefined);
+    await runTurn("L1", "WARMUP", "one", { db, stream: gen(["a"]) }).catch(() => undefined);
     state.sessions[0].status = "ACTIVE";
-    expect(await readAll(await runTurn("L1", "two", { db, stream: gen(["a"]) }))).toBe(H + "a");
+    expect(await readAll(await runTurn("L1", "WARMUP", "two", { db, stream: gen(["a"]) }))).toBe(H + "a");
   });
 
   it("an UNAVAILABLE session becomes ACTIVE again on a successful turn", async () => {
     const { db, state } = await setup();
     state.sessions[0].status = "UNAVAILABLE";
-    await readAll(await runTurn("L1", "hello", { db, stream: gen(["hi"]) }));
+    await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["hi"]) }));
     expect(state.sessions[0].status).toBe("ACTIVE");
   });
 });
@@ -365,7 +365,7 @@ describe("runTurn - quick fix header", () => {
       order.push(`stream:${JSON.stringify(state.turns.find((t) => t.role === "learner")?.quickFix)}`);
       return gen(["Oh", " nice."])();
     };
-    const s = await runTurn("L1", " I work as nurse ", { db, stream, check });
+    const s = await runTurn("L1", "WARMUP", " I work as nurse ", { db, stream, check });
     expect(check).toHaveBeenCalledWith("I work as nurse", { level: "B1" });
     expect(order).toEqual(["check:true", `stream:${JSON.stringify(FIX)}`]);
     const body = await readAll(s);
@@ -388,7 +388,7 @@ describe("runTurn - quick fix header", () => {
     for (const check of checks) {
       __resetInFlight();
       const { db, state } = await setup();
-      expect(await readAll(await runTurn("L1", "hello", { db, stream: gen(["Hi", " there."]), check }))).toBe(H + "Hi there.");
+      expect(await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["Hi", " there."]), check }))).toBe(H + "Hi there.");
       expect(state.turns.find((t) => t.role === "learner")?.quickFix ?? null).toBeNull();
       expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("Hi there.");
     }
@@ -398,9 +398,9 @@ describe("runTurn - quick fix header", () => {
     const { db } = await setup();
     let release: (v: QuickFix | null) => void = () => {};
     const check = () => new Promise<QuickFix | null>((r) => (release = r));
-    const pending = runTurn("L1", "one", { db, stream: gen(["a"]), check });
+    const pending = runTurn("L1", "WARMUP", "one", { db, stream: gen(["a"]), check });
     await new Promise((r) => setTimeout(r, 0));
-    const err = await runTurn("L1", "two", { db, stream: gen(["x"]) }).catch((e) => e);
+    const err = await runTurn("L1", "WARMUP", "two", { db, stream: gen(["x"]) }).catch((e) => e);
     expect(err).toBeInstanceOf(TurnRejectedError);
     expect(err.reason).toBe("busy");
     release(null);
@@ -415,25 +415,25 @@ describe("runTurn - quick fix header", () => {
       ac.abort();
       return FIX;
     };
-    const err = await runTurn("L1", "I goed home", { db, stream, check, signal: ac.signal }).catch((e) => e);
+    const err = await runTurn("L1", "WARMUP", "I goed home", { db, stream, check, signal: ac.signal }).catch((e) => e);
     expect(err).toBeInstanceOf(TurnAbortedError);
     expect(stream).not.toHaveBeenCalled();
     expect(state.turns.filter((t) => t.role === "learner").map((t) => t.text)).toEqual(["I goed home"]);
     expect(state.turns.some((t) => t.role === "partner" && t.turnIndex > 0)).toBe(false);
     expect(state.sessions[0].status).toBe("ACTIVE");
     // guard released: the next turn is accepted
-    expect(await readAll(await runTurn("L1", "again", { db, stream: gen(["ok"]), check: async () => null }))).toBe(H + "ok");
+    expect(await readAll(await runTurn("L1", "WARMUP", "again", { db, stream: gen(["ok"]), check: async () => null }))).toBe(H + "ok");
   });
 
   it("a signal that is not aborted changes nothing", async () => {
     const { db } = await setup();
     const ac = new AbortController();
-    expect(await readAll(await runTurn("L1", "hello", { db, stream: gen(["Hi."]), check: async () => null, signal: ac.signal }))).toBe(H + "Hi.");
+    expect(await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["Hi."]), check: async () => null, signal: ac.signal }))).toBe(H + "Hi.");
   });
 
   it("early partner failure removes the learner turn with its quick fix; nothing is streamed", async () => {
     const { db, state } = await setup();
-    const err = await runTurn("L1", "hello", { db, stream: gen([], 0), check: async () => FIX }).catch((e) => e);
+    const err = await runTurn("L1", "WARMUP", "hello", { db, stream: gen([], 0), check: async () => FIX }).catch((e) => e);
     expect(err).toBeInstanceOf(PartnerUnavailableError);
     expect(state.turns.filter((t) => t.role === "learner")).toHaveLength(0);
     expect(state.log).toEqual(["turn.create:learner", "turn.update", "turn.delete", "session.updateMany:UNAVAILABLE:1"]);
@@ -444,7 +444,7 @@ describe("runTurn - one-question guard", () => {
   it("drops text after the first question, cancels generation, and stores exactly the streamed text", async () => {
     const { db, state } = await setup();
     const { stream, returned } = trackedStream(["Nice! I love hiking too. Do you go", " often? And where", " do you go?"]);
-    const s = await runTurn("L1", "hello", { db, stream, check: async () => null });
+    const s = await runTurn("L1", "WARMUP", "hello", { db, stream, check: async () => null });
     const body = await readAll(s);
     expect(body).toBe(H + "Nice! I love hiking too. Do you go often?");
     expect(returned).toHaveBeenCalledTimes(1);
@@ -454,7 +454,7 @@ describe("runTurn - one-question guard", () => {
   it("the first delta also passes the guard", async () => {
     const { db, state } = await setup();
     const { stream, returned } = trackedStream(["Really? Why? Tell me.", " More"]);
-    const body = await readAll(await runTurn("L1", "hello", { db, stream, check: async () => null }));
+    const body = await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream, check: async () => null }));
     expect(body).toBe(H + "Really?");
     expect(returned).toHaveBeenCalledTimes(1);
     expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("Really?");
@@ -463,7 +463,7 @@ describe("runTurn - one-question guard", () => {
   it("a trailing question at the end of the stream is kept (flushed)", async () => {
     const { db, state } = await setup();
     const { stream, returned } = trackedStream(["That sounds fun. How was", " it?"]);
-    const body = await readAll(await runTurn("L1", "hello", { db, stream, check: async () => null }));
+    const body = await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream, check: async () => null }));
     expect(body).toBe(H + "That sounds fun. How was it?");
     expect(returned).not.toHaveBeenCalled();
     expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("That sounds fun. How was it?");
@@ -471,7 +471,7 @@ describe("runTurn - one-question guard", () => {
 
   it("a held question mark before a connection loss is streamed before the marker and stored", async () => {
     const { db, state } = await setup();
-    const body = await readAll(await runTurn("L1", "hello", { db, stream: gen(["How are you?", " x"], 1), check: async () => null }));
+    const body = await readAll(await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["How are you?", " x"], 1), check: async () => null }));
     expect(body).toBe(H + "How are you?\n[connection lost]");
     expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe("How are you?");
   });
@@ -502,11 +502,11 @@ describe("runTurn - stream never stalls on held or empty text", () => {
   for (const [name, chunks, expected] of cases) {
     it(name, async () => {
       const { db, state } = await setup();
-      const body = await readCapped(await runTurn("L1", "hello", { db, stream: gen(chunks), check: async () => null }));
+      const body = await readCapped(await runTurn("L1", "WARMUP", "hello", { db, stream: gen(chunks), check: async () => null }));
       expect(body).toBe(H + expected);
       expect(state.turns.find((t) => t.role === "partner" && t.turnIndex === 2)?.text).toBe(expected);
       // guard released
-      expect(await readCapped(await runTurn("L1", "again", { db, stream: gen(["ok"]), check: async () => null }))).toBe(H + "ok");
+      expect(await readCapped(await runTurn("L1", "WARMUP", "again", { db, stream: gen(["ok"]), check: async () => null }))).toBe(H + "ok");
     });
   }
 });
@@ -515,7 +515,7 @@ describe("runTurn - quick fix robustness", () => {
   it("a fix with quotes and a newline still yields a single-line, parseable header", async () => {
     const { db } = await setup();
     const tricky: QuickFix = { original: 'he said "hi"\nthen', corrected: 'he said "hello"', note: 'Use "hello".' };
-    const body = await readCapped(await runTurn("L1", "hello", { db, stream: gen(["Ok."]), check: async () => tricky }));
+    const body = await readCapped(await runTurn("L1", "WARMUP", "hello", { db, stream: gen(["Ok."]), check: async () => tricky }));
     const nl = body.indexOf("\n");
     expect(JSON.parse(body.slice(0, nl))).toEqual({ fix: tricky });
     expect(body.slice(nl + 1)).toBe("Ok.");
@@ -526,7 +526,7 @@ describe("runTurn - quick fix robustness", () => {
     try {
       const { db } = await setup();
       const body = await readCapped(
-        await runTurn("L1", "my secret sentence", {
+        await runTurn("L1", "WARMUP", "my secret sentence", {
           db,
           stream: gen(["Ok."]),
           check: async () => {
@@ -542,7 +542,7 @@ describe("runTurn - quick fix robustness", () => {
       (second.db.conversationTurn as { update: unknown }).update = async () => {
         throw new Error("db down");
       };
-      const body2 = await readCapped(await runTurn("L1", "my secret sentence", { db: second.db, stream: gen(["Ok."]), check: async () => FIX }));
+      const body2 = await readCapped(await runTurn("L1", "WARMUP", "my secret sentence", { db: second.db, stream: gen(["Ok."]), check: async () => FIX }));
       expect(body2).toBe(H + "Ok.");
       expect(warn).toHaveBeenCalledTimes(2);
       for (const call of warn.mock.calls) expect(call.join(" ")).not.toContain("my secret sentence");

@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { WarmupState, WarmupTurn } from "@/lib/conversation/session";
+import type { ConversationState, ConversationTurnView } from "@/lib/conversation/session";
 import type { QuickFix } from "@/lib/prompts/quickFix";
-import { CONNECTION_LOST_MARKER as CONNECTION_LOST, learnerTurnCount } from "@/lib/conversation/rules";
+import { CONNECTION_LOST_MARKER as CONNECTION_LOST, learnerTurnCount, type ConversationMode } from "@/lib/conversation/rules";
 
 /** Drops the marker, or any partial prefix of it, from the end of the streamed text. */
 const stripMarker = (s: string): string => {
@@ -54,11 +54,11 @@ const TURN_ERRORS: Record<string, string> = {
   invalid: "Your message could not be sent - check its length.",
 };
 
-const isState = (v: unknown): v is WarmupState =>
-  typeof v === "object" && v !== null && "status" in v && Array.isArray((v as WarmupState).turns);
+const isState = (v: unknown): v is ConversationState =>
+  typeof v === "object" && v !== null && "status" in v && Array.isArray((v as ConversationState).turns);
 
 /**
- * Client state machine of the warm-up conversation: start -> chat (streamed turns) -> finish ->
+ * Client state machine of a conversation: start -> chat (streamed turns) -> finish ->
  * review / skip. The local transcript is authoritative for display once a turn completes.
  */
 export interface ReplyListener {
@@ -70,7 +70,7 @@ export interface ReplyListener {
   onQuickFix?(fix: QuickFix): void;
 }
 
-export function useConversation(lessonId: string, initial: WarmupState, onDone: () => void, replyListener?: ReplyListener) {
+export function useConversation(lessonId: string, mode: ConversationMode, initial: ConversationState, onDone: () => void, replyListener?: ReplyListener) {
   const initialPhase = (): ConversationPhase => {
     if (initial.status === null) return "starting";
     if (initial.status === "ACTIVE") return "chat";
@@ -78,8 +78,8 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
     return "done";
   };
   const [phase, setPhase] = useState<ConversationPhase>(initialPhase);
-  const [turns, setTurns] = useState<WarmupTurn[]>(initial.turns);
-  const [reviewState, setReviewState] = useState<WarmupState | null>(initial.status === "ANALYZED" ? initial : null);
+  const [turns, setTurns] = useState<ConversationTurnView[]>(initial.turns);
+  const [reviewState, setReviewState] = useState<ConversationState | null>(initial.status === "ANALYZED" ? initial : null);
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -102,7 +102,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
     setPhase("starting");
     setError(null);
     try {
-      const res = await post("/api/conversation/start", { lessonId });
+      const res = await post("/api/conversation/start", { lessonId, mode });
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok || !isState(body)) {
         setError("Couldn't start the conversation.");
@@ -116,7 +116,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
       setError("Couldn't start the conversation.");
       setPhase("startFailed");
     }
-  }, [lessonId]);
+  }, [lessonId, mode]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -195,7 +195,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
       if (reply) setTurns((prev) => [...prev, { id: `${id}-reply`, role: "partner", text: reply, turnIndex: prev.length, quickFix: null, corrections: null }]);
     };
     try {
-      const res = await post("/api/conversation/turn", { lessonId, text }, abort.signal);
+      const res = await post("/api/conversation/turn", { lessonId, mode, text }, abort.signal);
       if (abort.signal.aborted) return;
       if (!res.ok || !res.body) {
         const code = await readError(res);
@@ -247,7 +247,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
       setStreaming(false);
       busy.current = false;
     }
-  }, [draft, lessonId]);
+  }, [draft, lessonId, mode]);
 
   const finish = useCallback(async () => {
     if (busy.current || skipBusy.current) return;
@@ -256,7 +256,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
     setError(null);
     setFinishError(null);
     try {
-      const res = await post("/api/conversation/finish", { lessonId, action: "review" });
+      const res = await post("/api/conversation/finish", { lessonId, mode, action: "review" });
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok || !isState(body)) {
         // only a 502 is the analysis failing; anything else surfaces the server's message
@@ -276,7 +276,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
     } finally {
       busy.current = false;
     }
-  }, [lessonId]);
+  }, [lessonId, mode]);
 
   /** Allowed while a turn is pending or streaming: the turn is aborted first. */
   const skip = useCallback(async () => {
@@ -288,7 +288,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
     setError(null);
     setOffline(false);
     try {
-      const res = await post("/api/conversation/finish", { lessonId, action: "skip" });
+      const res = await post("/api/conversation/finish", { lessonId, mode, action: "skip" });
       if (!res.ok) throw new Error(String(res.status));
       setPhase("done");
     } catch {
@@ -297,7 +297,7 @@ export function useConversation(lessonId: string, initial: WarmupState, onDone: 
       setSkipping(false);
       skipBusy.current = false;
     }
-  }, [lessonId]);
+  }, [lessonId, mode]);
 
   return {
     phase,

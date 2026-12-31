@@ -12,17 +12,17 @@ import {
   type ConversationFinding,
 } from "../prompts/conversationAnalysis";
 import { loadAnalysisTopics } from "./analysisTopics";
-import { finishOutcome, learnerTurnCount } from "./rules";
+import { finishOutcome, learnerTurnCount, type ConversationMode } from "./rules";
 import {
   defaultDb,
-  getWarmup,
+  getConversation,
   LessonNotFoundError,
-  loadWarmupSession,
-  setWarmupStatus,
+  loadSession,
+  setConversationStatus,
   type ConversationDb,
-  type WarmupReview,
-  type WarmupState,
-  type WarmupTurn,
+  type ConversationReviewData,
+  type ConversationState,
+  type ConversationTurnView,
 } from "./session";
 import { analysisMeta, type SessionMeta } from "./sessionMeta";
 import { verifiedStrengths } from "./strengths";
@@ -108,14 +108,14 @@ export function creditableWords(used: VocabWord[], learnerTurns: { id: string; t
   return used.filter((w) => !named(w) && usedCleanly(w));
 }
 
-export interface FinishWarmupDeps {
+export interface FinishDeps {
   db?: AnalyzeDb;
   analyse?: (args: CompleteArgs) => Promise<ConversationAnalysis>;
   now?: Date;
 }
 
 /**
- * Skip or analyse a finished warm-up conversation.
+ * Skip or analyse a finished conversation.
  * - `skip`, or `review` with fewer than MIN_TURNS_FOR_REVIEW learner turns -> SKIPPED, no LLM call.
  * - Already ANALYZED or SKIPPED -> returns the stored state (idempotent, terminal), no LLM call.
  * - Otherwise: one LLM call outside any transaction; on failure throws AnalysisUnavailableError and
@@ -126,19 +126,19 @@ export interface FinishWarmupDeps {
  *   or `general`), gives each target word used without a mistake one correct vocabulary credit
  *   (unless an exercise of this lesson already decided it), and stores the review and endedAt.
  */
-export async function finishWarmup(lessonId: string, action: "review" | "skip", deps: FinishWarmupDeps = {}): Promise<WarmupState> {
+export async function finishConversation(lessonId: string, mode: ConversationMode, action: "review" | "skip", deps: FinishDeps = {}): Promise<ConversationState> {
   const db = deps.db ?? defaultAnalyzeDb();
   const analyse = deps.analyse ?? ((args: CompleteArgs) => completeJson("conversation_analysis", args, conversationAnalysisSchema));
   const now = deps.now ?? new Date();
 
-  const state = await getWarmup(lessonId, db);
+  const state = await getConversation(lessonId, mode, db);
   if (state.status === "ANALYZED" || state.status === "SKIPPED") return state;
 
   if (action === "skip" || finishOutcome(learnerTurnCount(state.turns)) === "skip") {
-    return setWarmupStatus(lessonId, "SKIPPED", db);
+    return setConversationStatus(lessonId, mode, "SKIPPED", db);
   }
 
-  const session = await loadWarmupSession(lessonId, db);
+  const session = await loadSession(lessonId, mode, db);
   const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { id: true, plan: true } });
   if (!session || !lesson) throw new LessonNotFoundError(lessonId);
 
@@ -197,7 +197,7 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
     .filter((f) => f.severity === "major")
     .map((f) => ({ ...f, recordCategory: f.grammarTopicId !== null ? f.category : errorCategoryOf(f.category) }));
 
-  const reviewBase: Omit<WarmupReview, "errorsAdded" | "vocabCredit"> = {
+  const reviewBase: Omit<ConversationReviewData, "errorsAdded" | "vocabCredit"> = {
     topIssues: analysis.topIssues,
     counts,
     strengths: verifiedStrengths(analysis.strengths, learnerTurns, normalized),
@@ -258,15 +258,15 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
     }
 
     const meta: SessionMeta = { ...(session.meta as SessionMeta | null), ...analysisMeta() };
-    const finalReview: WarmupReview = { ...reviewBase, errorsAdded, vocabCredit };
+    const finalReview: ConversationReviewData = { ...reviewBase, errorsAdded, vocabCredit };
     await errorDb.conversationSession.update({
       where: { id: session.id },
       data: { status: "ANALYZED", review: finalReview as unknown as Prisma.InputJsonValue, meta: meta as unknown as Prisma.InputJsonValue, endedAt: now },
     });
     return finalReview;
   });
-  if (review === null) return getWarmup(lessonId, db);
+  if (review === null) return getConversation(lessonId, mode, db);
 
-  const turns: WarmupTurn[] = state.turns.map((t) => (t.role === "learner" ? { ...t, corrections: byTurn.get(t.id) ?? [] } : t));
+  const turns: ConversationTurnView[] = state.turns.map((t) => (t.role === "learner" ? { ...t, corrections: byTurn.get(t.id) ?? [] } : t));
   return { status: "ANALYZED", review, turns };
 }

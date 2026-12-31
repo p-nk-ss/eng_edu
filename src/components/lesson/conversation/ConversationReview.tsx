@@ -2,7 +2,7 @@
 
 import { ArrowRight, ChevronRight, Volume2 } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import type { WarmupState } from "@/lib/conversation/session";
+import type { ConversationState } from "@/lib/conversation/session";
 import type { ConversationFinding, Severity } from "@/lib/prompts/conversationAnalysis";
 import { saidIt } from "@/lib/voice/saidIt";
 import { SayIt, type SayItResult } from "./SayIt";
@@ -88,7 +88,7 @@ function addedLine(errorsAdded: number): string {
 }
 
 export function ConversationReview({ state, onContinue, speak, mic }: {
-  state: WarmupState;
+  state: ConversationState;
   onContinue: () => void;
   /** Plays text aloud even when the partner is muted (the panel passes its voice replay). */
   speak?: (text: string) => void;

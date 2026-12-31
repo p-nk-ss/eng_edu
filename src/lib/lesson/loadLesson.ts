@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { getWarmup, type WarmupState } from "../conversation/session";
+import { getConversation, type ConversationState } from "../conversation/session";
 import { isBelowLevelCore, lessonsToMaster } from "../curriculum/advancement";
 import { THEMES } from "../curriculum/themes";
 import { prisma } from "../db";
@@ -44,7 +44,7 @@ export interface PlayerLesson {
   items: PlayerItem[];
   intro: PlayerLessonIntro;
   /** `available` = the plan has a warm-up intro (older lessons may not); `state` is the WARMUP session (empty before it starts). */
-  warmup: { available: boolean; theme: string | null; state: WarmupState };
+  warmup: { available: boolean; theme: string | null; state: ConversationState };
 }
 
 /** Everything the player page needs, with no answer keys (only stored results of answered items). */
@@ -108,8 +108,8 @@ export async function loadLessonForPlayer(id: string, db: PlayerLessonDb = prism
   const themeLabel = THEMES.find((t) => t.key === lesson.theme)?.label ?? null;
 
   const warmupAvailable = Boolean(plan?.sections?.warmup?.intro);
-  // getWarmup only touches conversationSession / conversationTurn, both in PlayerLessonDb.
-  const warmupState: WarmupState = warmupAvailable ? await getWarmup(lesson.id, db) : { status: null, turns: [], review: null };
+  // getConversation only touches conversationSession / conversationTurn, both in PlayerLessonDb.
+  const warmupState: ConversationState = warmupAvailable ? await getConversation(lesson.id, "WARMUP", db) : { status: null, turns: [], review: null };
 
   return {
     lessonId: lesson.id,

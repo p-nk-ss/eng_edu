@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { WarmupState } from "@/lib/conversation/session";
+import type { ConversationState } from "@/lib/conversation/session";
 import { ConversationReview, type ReviewMic } from "./ConversationReview";
 import type { ListenHandlers } from "./useVoice";
 
@@ -8,7 +8,7 @@ const finding = (turnId: string, original: string, corrected: string, severity: 
   turnId, original, corrected, explanation: `Explain ${original}.`, category: "grammar", severity, grammarTopicId: null,
 });
 
-const analyzed = (): WarmupState => ({
+const analyzed = (): ConversationState => ({
   status: "ANALYZED",
   turns: [
     { id: "t0", role: "partner", text: "Hi! How was your week?", turnIndex: 0, quickFix: null, corrections: null },
@@ -239,7 +239,7 @@ describe("ConversationReview", () => {
     const { unmount } = render(<ConversationReview state={one} onContinue={() => {}} />);
     expect(screen.getByText("1 mistake added to your review list")).toBeInTheDocument();
     unmount();
-    const clean: WarmupState = { ...analyzed(), turns: analyzed().turns.map((t) => ({ ...t, corrections: t.role === "learner" ? [] : null })) };
+    const clean: ConversationState = { ...analyzed(), turns: analyzed().turns.map((t) => ({ ...t, corrections: t.role === "learner" ? [] : null })) };
     clean.review = { topIssues: [], counts: { minor: 0, moderate: 0, major: 0 }, errorsAdded: 0 };
     render(<ConversationReview state={clean} onContinue={() => {}} />);
     expect(screen.getByText("No mistakes to fix - nice work.")).toBeInTheDocument();

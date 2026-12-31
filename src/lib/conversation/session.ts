@@ -5,7 +5,7 @@ import type { ConversationStrength } from "../prompts/conversationAnalysis";
 import type { QuickFix } from "../prompts/quickFix";
 import { chatMeta } from "./sessionMeta";
 import type { TargetWord } from "./usedWords";
-import type { ConversationStatusName } from "./rules";
+import type { ConversationMode, ConversationStatusName } from "./rules";
 
 export type ConversationDb = Pick<PrismaClient, "lesson" | "conversationSession" | "conversationTurn" | "profile" | "grammarTopic" | "vocabItem">;
 
@@ -40,7 +40,7 @@ export class TurnAbortedError extends Error {
   }
 }
 
-export interface WarmupReview {
+export interface ConversationReviewData {
   topIssues: string[];
   counts: { minor: number; moderate: number; major: number };
   errorsAdded: number;
@@ -52,7 +52,7 @@ export interface WarmupReview {
   vocabCredit?: string[];
 }
 
-export interface WarmupTurn {
+export interface ConversationTurnView {
   id: string;
   role: "partner" | "learner";
   text: string;
@@ -62,21 +62,19 @@ export interface WarmupTurn {
   quickFix: QuickFix | null;
 }
 
-export interface WarmupState {
+export interface ConversationState {
   status: ConversationStatusName | null;
-  turns: WarmupTurn[];
-  review: WarmupReview | null;
+  turns: ConversationTurnView[];
+  review: ConversationReviewData | null;
 }
-
-export const warmupKey = (lessonId: string) => ({ lessonId_mode: { lessonId, mode: "WARMUP" as const } });
 
 const isUniqueViolation = (e: unknown) => typeof e === "object" && e !== null && (e as { code?: unknown }).code === "P2002";
 
-export async function loadWarmupSession(lessonId: string, db: ConversationDb) {
-  return db.conversationSession.findUnique({ where: warmupKey(lessonId), select: { id: true, status: true, review: true, meta: true } });
+export async function loadSession(lessonId: string, mode: ConversationMode, db: ConversationDb) {
+  return db.conversationSession.findUnique({ where: { lessonId_mode: { lessonId, mode } }, select: { id: true, status: true, review: true, meta: true } });
 }
 
-export async function loadTurns(sessionId: string, db: ConversationDb): Promise<WarmupTurn[]> {
+export async function loadTurns(sessionId: string, db: ConversationDb): Promise<ConversationTurnView[]> {
   const rows = await db.conversationTurn.findMany({
     where: { sessionId },
     orderBy: { turnIndex: "asc" },
@@ -84,7 +82,7 @@ export async function loadTurns(sessionId: string, db: ConversationDb): Promise<
   });
   return rows.map((r) => ({
     id: r.id,
-    role: r.role as WarmupTurn["role"],
+    role: r.role as ConversationTurnView["role"],
     text: r.text,
     turnIndex: r.turnIndex,
     corrections: r.corrections ?? null,
@@ -92,14 +90,14 @@ export async function loadTurns(sessionId: string, db: ConversationDb): Promise<
   }));
 }
 
-/** Current warm-up state of a lesson; `{ status: null, turns: [], review: null }` before it is started. */
-export async function getWarmup(lessonId: string, db: ConversationDb = defaultDb()): Promise<WarmupState> {
-  const session = await loadWarmupSession(lessonId, db);
+/** Current state of one conversation of a lesson; `{ status: null, turns: [], review: null }` before it is started. */
+export async function getConversation(lessonId: string, mode: ConversationMode, db: ConversationDb = defaultDb()): Promise<ConversationState> {
+  const session = await loadSession(lessonId, mode, db);
   if (!session) return { status: null, turns: [], review: null };
   return {
     status: session.status as ConversationStatusName,
     turns: await loadTurns(session.id, db),
-    review: (session.review as unknown as WarmupReview | null) ?? null,
+    review: (session.review as unknown as ConversationReviewData | null) ?? null,
   };
 }
 
@@ -108,8 +106,8 @@ export async function getWarmup(lessonId: string, db: ConversationDb = defaultDb
  * Idempotent: an existing session is returned untouched; a concurrent create is caught and re-read.
  * No LLM call.
  */
-export async function startWarmup(lessonId: string, db: ConversationDb = defaultDb()): Promise<WarmupState> {
-  const existing = await getWarmup(lessonId, db);
+export async function startConversation(lessonId: string, mode: ConversationMode, db: ConversationDb = defaultDb()): Promise<ConversationState> {
+  const existing = await getConversation(lessonId, mode, db);
   if (existing.status) return existing;
 
   const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { id: true, plan: true } });
@@ -122,7 +120,7 @@ export async function startWarmup(lessonId: string, db: ConversationDb = default
     await db.conversationSession.create({
       data: {
         lessonId,
-        mode: "WARMUP",
+        mode,
         status: "ACTIVE",
         meta: chatMeta() as unknown as Prisma.InputJsonValue,
         turns: { create: { lessonId, role: "partner", text: intro, turnIndex: 0 } },
@@ -131,26 +129,26 @@ export async function startWarmup(lessonId: string, db: ConversationDb = default
   } catch (e) {
     if (!isUniqueViolation(e)) throw e;
   }
-  return getWarmup(lessonId, db);
+  return getConversation(lessonId, mode, db);
 }
 
 /**
  * Sets SKIPPED (also endedAt) or UNAVAILABLE, creating the session if missing.
  * Never overwrites ANALYZED; UNAVAILABLE never reopens a SKIPPED session.
  */
-export async function setWarmupStatus(lessonId: string, status: "SKIPPED" | "UNAVAILABLE", db: ConversationDb = defaultDb()): Promise<WarmupState> {
+export async function setConversationStatus(lessonId: string, mode: ConversationMode, status: "SKIPPED" | "UNAVAILABLE", db: ConversationDb = defaultDb()): Promise<ConversationState> {
   const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
   if (!lesson) throw new LessonNotFoundError(lessonId);
   const endedAt = status === "SKIPPED" ? new Date() : undefined;
 
-  let session = await loadWarmupSession(lessonId, db);
+  let session = await loadSession(lessonId, mode, db);
   if (!session) {
     try {
-      await db.conversationSession.create({ data: { lessonId, mode: "WARMUP", status, ...(endedAt ? { endedAt } : {}) } });
-      return getWarmup(lessonId, db);
+      await db.conversationSession.create({ data: { lessonId, mode, status, ...(endedAt ? { endedAt } : {}) } });
+      return getConversation(lessonId, mode, db);
     } catch (e) {
       if (!isUniqueViolation(e)) throw e;
-      session = await loadWarmupSession(lessonId, db);
+      session = await loadSession(lessonId, mode, db);
       if (!session) throw e;
     }
   }
@@ -160,5 +158,5 @@ export async function setWarmupStatus(lessonId: string, status: "SKIPPED" | "UNA
   if (!keep && current !== status) {
     await db.conversationSession.update({ where: { id: session.id }, data: { status, ...(endedAt ? { endedAt } : {}) } });
   }
-  return getWarmup(lessonId, db);
+  return getConversation(lessonId, mode, db);
 }

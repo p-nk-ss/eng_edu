@@ -3,7 +3,7 @@
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { WarmupState } from "@/lib/conversation/session";
+import type { ConversationState } from "@/lib/conversation/session";
 import type { GradeResult } from "@/lib/grading/types";
 import type { PlayerItem, PlayerLesson } from "@/lib/lesson/loadLesson";
 import { TYPE_LABELS } from "@/lib/lesson/lessonView";
@@ -27,7 +27,7 @@ const warmupPending = (lesson: PlayerLesson) =>
   (lesson.warmup.state.status === null || lesson.warmup.state.status === "ACTIVE") &&
   !lesson.items.some((it) => it.result !== null);
 
-const isWarmupState = (v: unknown): v is WarmupState =>
+const isConversationState = (v: unknown): v is ConversationState =>
   typeof v === "object" && v !== null && "status" in v && Array.isArray((v as { turns?: unknown }).turns);
 
 export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
@@ -57,10 +57,10 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
     setShowWarmup(false);
     void (async () => {
       try {
-        const res = await fetch(`/api/conversation?lessonId=${encodeURIComponent(lesson.lessonId)}`);
+        const res = await fetch(`/api/conversation?lessonId=${encodeURIComponent(lesson.lessonId)}&mode=WARMUP`);
         if (!res.ok) return;
         const body: unknown = await res.json();
-        if (isWarmupState(body)) setWarmupState(body);
+        if (isConversationState(body)) setWarmupState(body);
       } catch {
         // best effort: the results line keeps the state the page was loaded with
       }
@@ -169,7 +169,7 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
     return (
       <div className="flex flex-col gap-6">
         {header}
-        <ConversationPanel lessonId={lesson.lessonId} initial={lesson.warmup.state} onDone={onWarmupDone} />
+        <ConversationPanel mode="WARMUP" lessonId={lesson.lessonId} initial={lesson.warmup.state} onDone={onWarmupDone} />
       </div>
     );
   }

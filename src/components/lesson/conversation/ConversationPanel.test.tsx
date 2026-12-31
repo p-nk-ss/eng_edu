@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { WarmupState, WarmupTurn } from "@/lib/conversation/session";
+import type { ConversationState, ConversationTurnView } from "@/lib/conversation/session";
 import { ConversationPanel } from "./ConversationPanel";
 import type { VoiceDeps } from "./useVoice";
 
@@ -34,21 +34,21 @@ const quietVoice = (): VoiceDeps => ({
 });
 
 const OPENING = "Hi! Let's talk about work. What do you do?";
-const turnsWith = (learner: number): WarmupTurn[] => {
-  const turns: WarmupTurn[] = [{ id: "p0", role: "partner", text: OPENING, turnIndex: 0, quickFix: null, corrections: null }];
+const turnsWith = (learner: number): ConversationTurnView[] => {
+  const turns: ConversationTurnView[] = [{ id: "p0", role: "partner", text: OPENING, turnIndex: 0, quickFix: null, corrections: null }];
   for (let i = 1; i <= learner; i++) {
     turns.push({ id: `l${i}`, role: "learner", text: `Learner message ${i}`, turnIndex: 2 * i - 1, quickFix: null, corrections: null });
     turns.push({ id: `p${i}`, role: "partner", text: `Partner reply ${i}`, turnIndex: 2 * i, quickFix: null, corrections: null });
   }
   return turns;
 };
-const active = (learner = 0): WarmupState => ({ status: "ACTIVE", turns: turnsWith(learner), review: null });
+const active = (learner = 0): ConversationState => ({ status: "ACTIVE", turns: turnsWith(learner), review: null });
 const body = (call: unknown[]) => JSON.parse((call[1] as RequestInit).body as string);
 const textarea = () => screen.getByRole("textbox", { name: "Your message" });
 const type = (text: string) => fireEvent.change(textarea(), { target: { value: text } });
 const enter = (shiftKey = false) => fireEvent.keyDown(textarea(), { key: "Enter", shiftKey });
 
-const analyzedState = (): WarmupState => ({
+const analyzedState = (): ConversationState => ({
   status: "ANALYZED",
   turns: [
     { id: "p0", role: "partner", text: OPENING, turnIndex: 0, quickFix: null, corrections: null },
@@ -63,25 +63,25 @@ describe("ConversationPanel", () => {
   it("starts the session when it has not been started and shows the partner opening", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json(active()));
     vi.stubGlobal("fetch", fetchMock);
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={{ status: null, turns: [], review: null }} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={{ status: null, turns: [], review: null }} onDone={() => {}} />);
     expect(await screen.findByText(OPENING)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/conversation/start");
-    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1" });
+    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", mode: "WARMUP" });
   });
 
   it("sends on Enter, shows the learner bubble at once and streams the partner reply", async () => {
     const s = manualStream();
     const fetchMock = vi.fn().mockResolvedValueOnce(s.res);
     vi.stubGlobal("fetch", fetchMock);
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     expect(screen.getByText("Warm-up conversation")).toBeInTheDocument();
     expect(screen.getByText("0 of 10")).toBeInTheDocument();
     type("I work in a bank.");
     enter();
     expect(screen.getByText("I work in a bank.")).toBeInTheDocument();
     expect(fetchMock.mock.calls[0][0]).toBe("/api/conversation/turn");
-    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", text: "I work in a bank." });
+    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", mode: "WARMUP", text: "I work in a bank." });
     await waitFor(() => expect(textarea()).toBeDisabled());
     s.push(header(null));
     s.push("That sounds ");
@@ -99,7 +99,7 @@ describe("ConversationPanel", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(s.res));
     const setScrollTop = vi.spyOn(Element.prototype, "scrollTop", "set");
     try {
-      render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+      render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
       const list = screen.getByRole("list", { name: "Conversation" });
       setScrollTop.mockClear();
       type("New message");
@@ -118,7 +118,7 @@ describe("ConversationPanel", () => {
 
   it("409 busy removes the learner bubble, restores the text and explains", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ error: "busy" }, 409)));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("Second try");
     enter();
     expect(await screen.findByText("The partner is still replying - wait a moment and send again.")).toBeInTheDocument();
@@ -130,7 +130,7 @@ describe("ConversationPanel", () => {
 
   it("strips the connection-lost marker even when it arrives split across chunks", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream("Sure, let", "'s go\n[conne", "ction lost]")));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("Hello");
     enter();
     expect(await screen.findByText("Sure, let's go")).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe("ConversationPanel", () => {
   it("Shift+Enter does not send", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("Line one");
     enter(true);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -150,7 +150,7 @@ describe("ConversationPanel", () => {
 
   it("shows a dropped connection as a notice, not as partner text", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream("Well, I ", "think\n[connection lost]")));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("Hello");
     enter();
     expect(await screen.findByText("Well, I think")).toBeInTheDocument();
@@ -160,21 +160,21 @@ describe("ConversationPanel", () => {
   });
 
   it("Finish & review is disabled below 2 learner turns, enabled from 2, primary from 10", () => {
-    const { unmount } = render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(1)} onDone={() => {}} />);
+    const { unmount } = render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(1)} onDone={() => {}} />);
     expect(screen.getByRole("button", { name: "Finish & review" })).toBeDisabled();
     unmount();
-    const r2 = render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={() => {}} />);
+    const r2 = render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={() => {}} />);
     const finish2 = screen.getByRole("button", { name: "Finish & review" });
     expect(finish2).toBeEnabled();
     expect(finish2).not.toHaveClass("bg-primary");
     r2.unmount();
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(10)} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(10)} onDone={() => {}} />);
     expect(screen.getByRole("button", { name: "Finish & review" })).toHaveClass("bg-primary");
     expect(screen.getByText("10 of 10")).toBeInTheDocument();
   });
 
   it("replaces the textarea at the turn limit", () => {
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(14)} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(14)} onDone={() => {}} />);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.getByText("You've reached the turn limit")).toBeInTheDocument();
   });
@@ -184,7 +184,7 @@ describe("ConversationPanel", () => {
       .mockResolvedValueOnce(json({ error: "partner_unavailable" }, 503))
       .mockResolvedValueOnce(textStream("Welcome back!"));
     vi.stubGlobal("fetch", fetchMock);
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("Are you there?");
     enter();
     expect(await screen.findByText("Conversation partner is offline")).toBeInTheDocument();
@@ -193,7 +193,7 @@ describe("ConversationPanel", () => {
     expect(screen.getByRole("button", { name: "Skip conversation" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Welcome back!")).toBeInTheDocument();
-    expect(body(fetchMock.mock.calls[1])).toEqual({ lessonId: "L1", text: "Are you there?" });
+    expect(body(fetchMock.mock.calls[1])).toEqual({ lessonId: "L1", mode: "WARMUP", text: "Are you there?" });
     expect(screen.queryByText("Conversation partner is offline")).not.toBeInTheDocument();
     await waitFor(() => expect(textarea()).toBeEnabled());
   });
@@ -202,11 +202,11 @@ describe("ConversationPanel", () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json({ status: "SKIPPED", turns: [], review: null }));
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn();
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(1)} onDone={onDone} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(1)} onDone={onDone} />);
     fireEvent.click(screen.getByRole("button", { name: "Skip conversation" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(fetchMock.mock.calls[0][0]).toBe("/api/conversation/finish");
-    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", action: "skip" });
+    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", mode: "WARMUP", action: "skip" });
   });
 
   it("Skip stays enabled while a turn is pending: it aborts the turn, posts skip, calls onDone, shows no error", async () => {
@@ -221,7 +221,7 @@ describe("ConversationPanel", () => {
       .mockResolvedValueOnce(json({ status: "SKIPPED", turns: [], review: null }));
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn();
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={onDone} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={onDone} />);
     type("Hello there");
     enter();
     await waitFor(() => expect(textarea()).toBeDisabled());
@@ -235,7 +235,7 @@ describe("ConversationPanel", () => {
     expect(turnSignal?.aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][0]).toBe("/api/conversation/finish");
-    expect(body(fetchMock.mock.calls[1])).toEqual({ lessonId: "L1", action: "skip" });
+    expect(body(fetchMock.mock.calls[1])).toEqual({ lessonId: "L1", mode: "WARMUP", action: "skip" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("Conversation partner is offline")).not.toBeInTheDocument();
   });
@@ -251,7 +251,7 @@ describe("ConversationPanel", () => {
       .mockResolvedValueOnce(json({ status: "SKIPPED", turns: [], review: null }));
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn();
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={onDone} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={onDone} />);
     type("Hello there");
     enter();
     s.push("Half a rep");
@@ -260,7 +260,7 @@ describe("ConversationPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip conversation" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(turnSignal?.aborted).toBe(true);
-    expect(body(fetchMock.mock.calls[1])).toEqual({ lessonId: "L1", action: "skip" });
+    expect(body(fetchMock.mock.calls[1])).toEqual({ lessonId: "L1", mode: "WARMUP", action: "skip" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -275,7 +275,7 @@ describe("ConversationPanel", () => {
     const speakAll = vi.fn();
     voice.player = { ...voice.player!, enqueue, speakAll };
     const onDone = vi.fn();
-    render(<ConversationPanel voice={voice} lessonId="L1" initial={active(2)} onDone={onDone} />);
+    render(<ConversationPanel mode="WARMUP" voice={voice} lessonId="L1" initial={active(2)} onDone={onDone} />);
     type("I goed to work.");
     enter();
     // the whole header JSON arrived, but not its newline yet
@@ -293,10 +293,10 @@ describe("ConversationPanel", () => {
     const fetchMock = vi.fn().mockReturnValueOnce(new Promise<Response>((r) => { resolve = r; }));
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn();
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={onDone} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={onDone} />);
     fireEvent.click(screen.getByRole("button", { name: "Finish & review" }));
     expect(await screen.findByText("Analysing your conversation...")).toBeInTheDocument();
-    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", action: "review" });
+    expect(body(fetchMock.mock.calls[0])).toEqual({ lessonId: "L1", mode: "WARMUP", action: "review" });
     resolve(json(analyzedState()));
     expect(await screen.findByText("What to review")).toBeInTheDocument();
     expect(screen.getByText("goed", { selector: "mark" })).toBeInTheDocument();
@@ -315,22 +315,22 @@ describe("ConversationPanel", () => {
       .mockResolvedValueOnce(json({ status: "SKIPPED", turns: [], review: null }));
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn();
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(3)} onDone={onDone} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(3)} onDone={onDone} />);
     fireEvent.click(screen.getByRole("button", { name: "Finish & review" }));
     expect(await screen.findByText(/Couldn't analyse/)).toBeInTheDocument();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Try again" })));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(await screen.findByText(/Couldn't analyse/)).toBeInTheDocument();
-    expect(body(fetchMock.mock.calls[1])).toEqual({ lessonId: "L1", action: "review" });
+    expect(body(fetchMock.mock.calls[1])).toEqual({ lessonId: "L1", mode: "WARMUP", action: "review" });
     fireEvent.click(screen.getByRole("button", { name: "Continue without review" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
-    expect(body(fetchMock.mock.calls[2])).toEqual({ lessonId: "L1", action: "skip" });
+    expect(body(fetchMock.mock.calls[2])).toEqual({ lessonId: "L1", mode: "WARMUP", action: "skip" });
   });
 
   it("a non-502 finish failure shows the server error, not the analysis copy", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ error: "Lesson L1: not found" }, 404)));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active(2)} onDone={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Finish & review" }));
     expect(await screen.findByText("Lesson L1: not found")).toBeInTheDocument();
     expect(screen.queryByText(/Couldn't analyse/)).not.toBeInTheDocument();
@@ -339,7 +339,7 @@ describe("ConversationPanel", () => {
   it("renders the review directly for an analysed session", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={analyzedState()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={analyzedState()} onDone={() => {}} />);
     expect(screen.getByText("What to review")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -348,7 +348,7 @@ describe("ConversationPanel", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn();
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={{ status, turns: turnsWith(1), review: null }} onDone={onDone} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={{ status, turns: turnsWith(1), review: null }} onDone={onDone} />);
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -363,7 +363,7 @@ describe("ConversationPanel quick fix (M5c stream header)", () => {
   it("a header split across chunks is parsed; partner text after it renders unchanged", async () => {
     const h = header(FIX);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(h.slice(0, 15), h.slice(15) + "Nice", " story.")));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("I goed to work.");
     enter();
     expect(await screen.findByText("Nice story.")).toBeInTheDocument();
@@ -377,7 +377,7 @@ describe("ConversationPanel quick fix (M5c stream header)", () => {
   it("a first chunk with the header and partner text: no fix -> no strip, text streams", async () => {
     const s = manualStream();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(s.res));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("I work in a bank.");
     enter();
     s.push(`${header(null)}That sounds `);
@@ -392,7 +392,7 @@ describe("ConversationPanel quick fix (M5c stream header)", () => {
 
   it("a malformed header line is dropped; the rest is partner text, no strip", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream('{"fix":oops}\nHello there.')));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("Hi");
     enter();
     expect(await screen.findByText("Hello there.")).toBeInTheDocument();
@@ -403,7 +403,7 @@ describe("ConversationPanel quick fix (M5c stream header)", () => {
 
   it("the connection-lost marker after the header is still a notice", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(header(null), "Well, I ", "think\n[connection lost]")));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("Hi");
     enter();
     expect(await screen.findByText(/connection was lost/i)).toBeInTheDocument();
@@ -412,7 +412,7 @@ describe("ConversationPanel quick fix (M5c stream header)", () => {
 
   it("the strip under the learner bubble: icon, label, struck original with sr-only wording, arrow, bold corrected, note", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(textStream(header(FIX), "Nice.")));
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={active()} onDone={() => {}} />);
     type("I goed to work.");
     enter();
     await screen.findByText("Nice.");
@@ -434,7 +434,7 @@ describe("ConversationPanel quick fix (M5c stream header)", () => {
     vi.stubGlobal("fetch", vi.fn());
     const turns = turnsWith(2);
     turns[1] = { ...turns[1], quickFix: FIX };
-    render(<ConversationPanel voice={quietVoice()} lessonId="L1" initial={{ status: "ACTIVE", turns, review: null }} onDone={() => {}} />);
+    render(<ConversationPanel mode="WARMUP" voice={quietVoice()} lessonId="L1" initial={{ status: "ACTIVE", turns, review: null }} onDone={() => {}} />);
     const all = strips();
     expect(all).toHaveLength(1);
     expect(all[0].closest("li")).toHaveTextContent("Learner message 1");

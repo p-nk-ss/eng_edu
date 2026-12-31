@@ -3,6 +3,10 @@ export const MAX_TURNS = 14;
 export const MIN_TURNS_FOR_REVIEW = 2;
 export const MAX_TURN_CHARS = 600;
 
+/** WARMUP: relaxed chat before the exercises. SCENARIO: role-play with a goal after them (M6a). */
+export const CONVERSATION_MODES = ["WARMUP", "SCENARIO"] as const;
+export type ConversationMode = (typeof CONVERSATION_MODES)[number];
+
 export type ConversationStatusName = "ACTIVE" | "ANALYZED" | "SKIPPED" | "UNAVAILABLE";
 
 export const learnerTurnCount = (turns: { role: string }[]): number => turns.filter((t) => t.role === "learner").length;

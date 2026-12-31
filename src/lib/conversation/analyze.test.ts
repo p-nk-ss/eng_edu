@@ -6,7 +6,7 @@ vi.mock("../db", () => ({ prisma: {} }));
 import type { ConversationAnalysis, ConversationFinding } from "../prompts/conversationAnalysis";
 import { makeFakeDb, type FakeState } from "./fakeConversationDb";
 import { analysisMeta, chatMeta } from "./sessionMeta";
-import { AnalysisUnavailableError, creditableWords, finishWarmup } from "./analyze";
+import { AnalysisUnavailableError, creditableWords, finishConversation } from "./analyze";
 
 const INTRO = "Hi! Let us talk about your working day and what you enjoy about it.";
 const NOW = new Date("2026-10-04T10:00:00.000Z");
@@ -47,11 +47,11 @@ const happyAnalysis: ConversationAnalysis = {
   strengths: [],
 };
 
-describe("finishWarmup - skip paths", () => {
+describe("finishConversation - skip paths", () => {
   it("skip -> SKIPPED, endedAt set, analyse not called", async () => {
     const fake = setupActiveSession();
     const analyse = vi.fn();
-    const res = await finishWarmup("L1", "skip", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "skip", { db: fake.db, analyse, now: NOW });
     expect(res.status).toBe("SKIPPED");
     expect(fake.state.sessions[0].endedAt).toBeInstanceOf(Date);
     expect(analyse).not.toHaveBeenCalled();
@@ -66,18 +66,18 @@ describe("finishWarmup - skip paths", () => {
       { id: "l1", lessonId: "L1", sessionId: "s1", role: "learner", text: "hi", turnIndex: 1, corrections: null, createdAt: NOW },
     );
     const analyse = vi.fn();
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
     expect(res.status).toBe("SKIPPED");
     expect(analyse).not.toHaveBeenCalled();
     expect(fake.state.errorRecords).toHaveLength(0);
   });
 });
 
-describe("finishWarmup - happy path", () => {
+describe("finishConversation - happy path", () => {
   it("analyses, writes corrections, creates major ErrorRecords, stores review", async () => {
     const fake = setupActiveSession();
     const analyse = vi.fn().mockResolvedValue(happyAnalysis);
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
 
     expect(analyse).toHaveBeenCalledTimes(1);
     expect(res.status).toBe("ANALYZED");
@@ -109,7 +109,7 @@ describe("finishWarmup - happy path", () => {
   });
 });
 
-describe("finishWarmup - error dedup", () => {
+describe("finishConversation - error dedup", () => {
   it("two major findings with the same key -> one record with both examples", async () => {
     const fake = setupActiveSession();
     const analysis: ConversationAnalysis = {
@@ -121,7 +121,7 @@ describe("finishWarmup - error dedup", () => {
       strengths: [],
     };
     const analyse = vi.fn().mockResolvedValue(analysis);
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
 
     expect(fake.state.errorRecords).toHaveLength(1);
     expect(fake.state.errorRecords[0].description).toBe("- I are -> I am\n- I has -> I have");
@@ -141,7 +141,7 @@ describe("finishWarmup - error dedup", () => {
       strengths: [],
     };
     const analyse = vi.fn().mockResolvedValue(analysis);
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
 
     expect(fake.state.errorRecords).toHaveLength(1);
     expect(fake.state.errorRecords[0].description).toBe("- from the written block -> fixed\n- I are -> I am");
@@ -149,7 +149,7 @@ describe("finishWarmup - error dedup", () => {
   });
 });
 
-describe("finishWarmup - grammar topics beyond the lesson focus", () => {
+describe("finishConversation - grammar topics beyond the lesson focus", () => {
   const grammarTopics = [
     { id: "g1", title: "Present Perfect", name: "RAW_G1", description: null, cefrLevel: "A2" },
     { id: "g2", title: "Past Simple", name: "RAW_G2", description: null, cefrLevel: "A2" },
@@ -166,7 +166,7 @@ describe("finishWarmup - grammar topics beyond the lesson focus", () => {
       topIssues: [],
       strengths: [],
     };
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
 
     expect(fake.state.errorRecords.map((e) => [e.grammarTopicId, e.category])).toEqual([["g2", "Past Simple"], ["g3", "Articles"]]);
     expect(res.review?.errorsAdded).toBe(2);
@@ -177,19 +177,19 @@ describe("finishWarmup - grammar topics beyond the lesson focus", () => {
     const lesson = { ...lessonWithTopic, plan: { ...lessonWithTopic.plan, meta: { grammarTopicId: null, vocabIds: [] } } };
     const fake = setupActiveSession({ grammarTopics, lessons: [lesson] });
     const analyse = vi.fn().mockResolvedValue({ findings: [], topIssues: [], strengths: [] });
-    await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
 
     expect(analyse.mock.calls[0][0].system).toContain("[g2] Past Simple");
   });
 });
 
-describe("finishWarmup - what went well", () => {
+describe("finishConversation - what went well", () => {
   const lesson = { ...lessonWithTopic, plan: { ...lessonWithTopic.plan, meta: { grammarTopicId: "g1", vocabIds: ["v2", "v1"] } } };
   const vocab: FakeState["vocab"] = [{ id: "v1", headword: "deadline" }, { id: "v2", headword: "reply" }];
   const finish = async (over: Partial<ConversationAnalysis>, words = vocab) => {
     const fake = setupActiveSession({ lessons: [lesson], vocab: words });
     const analyse = vi.fn().mockResolvedValue({ findings: [], topIssues: [], strengths: [], ...over });
-    return finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    return finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
   };
 
   it("keeps only praise for words the learner really wrote, without a reported mistake in them", async () => {
@@ -282,7 +282,7 @@ describe("creditableWords - which mistakes count as near", () => {
   });
 });
 
-describe("finishWarmup - vocabulary credit", () => {
+describe("finishConversation - vocabulary credit", () => {
   const lesson = { ...lessonWithTopic, plan: { ...lessonWithTopic.plan, meta: { grammarTopicId: "g1", vocabIds: ["v1", "v2"] } } };
   // the learner says "all good, no mistakes here" and "I have a deadline tommorow"
   const setup = (over: Partial<FakeState> = {}) =>
@@ -297,13 +297,13 @@ describe("finishWarmup - vocabulary credit", () => {
   it("credits a word used cleanly, once; a word inside a mistake stays as it was", async () => {
     const fake = setup();
     const analyse = vi.fn().mockResolvedValue(withFinding);
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
     expect(res.review?.vocabCredit).toEqual(["v2"]);
     expect(res.review?.usedWords?.map((w) => w.id)).toEqual(["v1", "v2"]);
     expect(word(fake, "v2")).toMatchObject({ status: "LEARNING", correctStreak: 1, lastSeenAt: NOW });
     expect(word(fake, "v1")?.correctStreak).toBeUndefined();
 
-    await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
     expect(word(fake, "v2")?.correctStreak).toBe(1);
   });
 
@@ -311,50 +311,50 @@ describe("finishWarmup - vocabulary credit", () => {
     const fake = setup();
     const finding = { turnId: "l1", original: "I are", corrected: "I am", explanation: "e", category: "vocab: mistake", severity: "minor" as const, grammarTopicId: "g1" };
     const analyse = vi.fn().mockResolvedValue({ findings: [finding], topIssues: [], strengths: [] });
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
     expect(res.review?.vocabCredit).toEqual(["v1"]);
   });
 
   it("two finishes at once credit once", async () => {
     const fake = setup();
     const analyse = vi.fn().mockResolvedValue(withFinding);
-    await Promise.all([1, 2].map(() => finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW })));
+    await Promise.all([1, 2].map(() => finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW })));
     expect(word(fake, "v2")?.correctStreak).toBe(1);
   });
 
   it("keeps masteredAt of a word already KNOWN", async () => {
     const before = new Date("2026-01-01T00:00:00Z");
     const fake = setup({ vocab: [{ id: "v2", headword: "mistake", status: "KNOWN", correctStreak: 3, masteredAt: before }] });
-    await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(withFinding), now: NOW });
+    await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(withFinding), now: NOW });
     expect(word(fake, "v2")).toMatchObject({ status: "KNOWN", correctStreak: 4, masteredAt: before });
   });
 
   it("does not credit a word an exercise of this lesson has already decided", async () => {
     const fake = setup({ exercises: [{ lessonId: "L1", result: { vocabCredit: [{ id: "v2", correct: false }] } }, { lessonId: "L1", result: null }] });
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(withFinding), now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(withFinding), now: NOW });
     expect(res.review?.vocabCredit).toEqual([]);
     expect(word(fake, "v2")?.correctStreak).toBeUndefined();
   });
 });
 
-describe("finishWarmup - session metadata", () => {
+describe("finishConversation - session metadata", () => {
   const empty: ConversationAnalysis = { findings: [], topIssues: [], strengths: [] };
 
   it("adds the analysis to what the start recorded", async () => {
     const fake = setupActiveSession();
     fake.state.sessions[0].meta = chatMeta();
-    await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(empty), now: NOW });
+    await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(empty), now: NOW });
     expect(fake.state.sessions[0].meta).toEqual({ ...chatMeta(), ...analysisMeta() });
   });
 
   it("a session from before the column gets only the analysis part", async () => {
     const fake = setupActiveSession();
-    await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(empty), now: NOW });
+    await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(empty), now: NOW });
     expect(fake.state.sessions[0].meta).toEqual(analysisMeta());
   });
 });
 
-describe("finishWarmup - unknown ids", () => {
+describe("finishConversation - unknown ids", () => {
   it("drops findings on a partner turn id or an unknown id; nulls an unknown grammarTopicId", async () => {
     const fake = setupActiveSession();
     const analysis: ConversationAnalysis = {
@@ -368,7 +368,7 @@ describe("finishWarmup - unknown ids", () => {
       strengths: [],
     };
     const analyse = vi.fn().mockResolvedValue(analysis);
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
 
     expect(res.review?.counts).toEqual({ minor: 1, moderate: 0, major: 1 });
     const l1 = res.turns.find((t) => t.id === "l1")!;
@@ -381,7 +381,7 @@ describe("finishWarmup - unknown ids", () => {
   });
 });
 
-describe("finishWarmup - ErrorRecord categories", () => {
+describe("finishConversation - ErrorRecord categories", () => {
   it('"Articles" and "article usage" with null topics collapse into ONE general record with two examples', async () => {
     const fake = setupActiveSession();
     const analysis: ConversationAnalysis = {
@@ -392,7 +392,7 @@ describe("finishWarmup - ErrorRecord categories", () => {
       topIssues: [],
       strengths: [],
     };
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
 
     expect(fake.state.errorRecords).toHaveLength(1);
     expect(fake.state.errorRecords[0]).toMatchObject({ grammarTopicId: null, category: "general", description: "- a apple -> an apple\n- the work -> work" });
@@ -411,7 +411,7 @@ describe("finishWarmup - ErrorRecord categories", () => {
       topIssues: [],
       strengths: [],
     };
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(analysis), now: NOW });
 
     expect(fake.state.errorRecords).toHaveLength(1);
     expect(fake.state.errorRecords[0]).toMatchObject({ grammarTopicId: null, category: "vocab: deadline", description: "- x -> y\n- z -> w" });
@@ -419,11 +419,11 @@ describe("finishWarmup - ErrorRecord categories", () => {
   });
 });
 
-describe("finishWarmup - failures and idempotency", () => {
+describe("finishConversation - failures and idempotency", () => {
   it("analyse throws -> AnalysisUnavailableError, nothing written, status stays ACTIVE", async () => {
     const fake = setupActiveSession();
     const analyse = vi.fn().mockRejectedValue(new Error("boom"));
-    await expect(finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW })).rejects.toBeInstanceOf(AnalysisUnavailableError);
+    await expect(finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW })).rejects.toBeInstanceOf(AnalysisUnavailableError);
     expect(fake.state.sessions[0].status).toBe("ACTIVE");
     expect(fake.state.errorRecords).toHaveLength(0);
     expect(fake.state.turns.find((t) => t.id === "l1")!.corrections).toBeNull();
@@ -435,7 +435,7 @@ describe("finishWarmup - failures and idempotency", () => {
     fake.state.sessions[0].status = "ANALYZED";
     fake.state.sessions[0].review = storedReview;
     const analyse = vi.fn();
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
     expect(res.status).toBe("ANALYZED");
     expect(res.review).toEqual(storedReview);
     expect(analyse).not.toHaveBeenCalled();
@@ -458,8 +458,8 @@ describe("finishWarmup - failures and idempotency", () => {
     };
     let releaseFirst: (() => void) | undefined;
     let releaseSecond: (() => void) | undefined;
-    const a = finishWarmup("L1", "review", { db: fake.db, analyse: () => new Promise((r) => (releaseFirst = () => r(first))), now: NOW });
-    const b = finishWarmup("L1", "review", { db: fake.db, analyse: () => new Promise((r) => (releaseSecond = () => r(second))), now: NOW });
+    const a = finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: () => new Promise((r) => (releaseFirst = () => r(first))), now: NOW });
+    const b = finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse: () => new Promise((r) => (releaseSecond = () => r(second))), now: NOW });
     await vi.waitFor(() => expect(releaseFirst && releaseSecond).toBeTruthy());
     releaseFirst!();
     const resA = await a;
@@ -480,7 +480,7 @@ describe("finishWarmup - failures and idempotency", () => {
     fake.state.sessions[0].status = "SKIPPED";
     fake.state.sessions[0].endedAt = NOW;
     const analyse = vi.fn();
-    const res = await finishWarmup("L1", "review", { db: fake.db, analyse, now: NOW });
+    const res = await finishConversation("L1", "WARMUP", "review", { db: fake.db, analyse, now: NOW });
     expect(res.status).toBe("SKIPPED");
     expect(analyse).not.toHaveBeenCalled();
     expect(fake.state.sessions[0].status).toBe("SKIPPED");

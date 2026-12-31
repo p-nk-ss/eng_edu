@@ -15,13 +15,14 @@ import {
   learnerTurnCount,
   MAX_TURN_CHARS,
   shouldWrapUp,
+  type ConversationMode,
   type ConversationStatusName,
 } from "./rules";
 import {
   defaultDb,
   LessonNotFoundError,
   loadTurns,
-  loadWarmupSession,
+  loadSession,
   PartnerUnavailableError,
   TurnAbortedError,
   TurnRejectedError,
@@ -50,14 +51,14 @@ export function __resetInFlight(): void {
 }
 
 /**
- * One learner turn of the warm-up conversation. Persists the learner turn, runs the quick-fix check
+ * One learner turn of a conversation. Persists the learner turn, runs the quick-fix check
  * (stored on the learner turn), then streams `JSON.stringify({ fix }) + "\n"` followed by the partner
  * reply (UTF-8 text deltas passed through the one-question guard) and persists the guarded reply when
  * the stream ends (stored text == streamed text, minus header and any connection-lost marker).
  * Throws TurnRejectedError (invalid/busy/closed/limit), LessonNotFoundError, or PartnerUnavailableError
  * when the provider fails before its first delta (the learner turn is then removed).
  */
-export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {}): Promise<ReadableStream<Uint8Array>> {
+export async function runTurn(lessonId: string, mode: ConversationMode, text: string, deps: TurnDeps = {}): Promise<ReadableStream<Uint8Array>> {
   const db = deps.db ?? (defaultDb() as TurnDb);
   const provider = deps.stream ?? ((args: CompleteArgs) => llmStream("conversation", args));
   const check = deps.check ?? ((t: string, ctx: { level: string }) => checkTurn(t, ctx));
@@ -72,7 +73,7 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
   try {
     const lesson = await db.lesson.findUnique({ where: { id: lessonId }, select: { id: true, theme: true, plan: true } });
     if (!lesson) throw new LessonNotFoundError(lessonId);
-    const session = await loadWarmupSession(lessonId, db);
+    const session = await loadSession(lessonId, mode, db);
     const status = (session?.status as ConversationStatusName | undefined) ?? null;
     const turns = session ? await loadTurns(session.id, db) : [];
     const verdict = canSend(status, learnerTurnCount(turns));

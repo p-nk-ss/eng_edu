@@ -3,9 +3,9 @@
 import { Lightbulb, Loader2, RotateCcw, Send, WifiOff } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { partnerState } from "@/lib/conversation/partnerState";
-import type { WarmupState } from "@/lib/conversation/session";
+import type { ConversationState } from "@/lib/conversation/session";
 import type { QuickFix } from "@/lib/prompts/quickFix";
-import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS } from "@/lib/conversation/rules";
+import { MAX_TURN_CHARS, MAX_TURNS, MIN_TURNS_FOR_REVIEW, TARGET_TURNS, type ConversationMode } from "@/lib/conversation/rules";
 import { ConversationReview } from "./ConversationReview";
 import { useConversation } from "./useConversation";
 import { sttUnavailable, useVoice, type VoiceDeps } from "./useVoice";
@@ -67,9 +67,10 @@ function Bubble({ role, children, onReplay, replayDisabled, quickFix }: {
   );
 }
 
-export function ConversationPanel({ lessonId, initial, onDone, voice }: {
+export function ConversationPanel({ lessonId, mode, initial, onDone, voice }: {
   lessonId: string;
-  initial: WarmupState;
+  mode: ConversationMode;
+  initial: ConversationState;
   onDone: () => void;
   /** Test seam: fake player / speech input / health check. Defaults create the real ones. */
   voice?: VoiceDeps;
@@ -77,7 +78,7 @@ export function ConversationPanel({ lessonId, initial, onDone, voice }: {
   // voice only for a conversation that can still be used (not analysed / skipped / unavailable on
   // mount); it stays on for the review that follows in the same mount
   const v = useVoice(voice, initial.status === null || initial.status === "ACTIVE");
-  const c = useConversation(lessonId, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply, onQuickFix: v.speakQuickFix });
+  const c = useConversation(lessonId, mode, initial, onDone, { onReplyDelta: v.feedDelta, onReplyEnd: v.endReply, onQuickFix: v.speakQuickFix });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);

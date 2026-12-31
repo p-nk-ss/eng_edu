@@ -4,21 +4,21 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("../db", () => ({ prisma: {} }));
 
 import { makeFakeDb } from "./fakeConversationDb";
-import { getWarmup, LessonNotFoundError, setWarmupStatus, startWarmup } from "./session";
+import { getConversation, LessonNotFoundError, setConversationStatus, startConversation } from "./session";
 import { chatMeta } from "./sessionMeta";
 
 const INTRO = "Hi! Let us talk about your working day and what you enjoy about it.";
 const lesson = { id: "L1", theme: "work", plan: { sections: { warmup: { intro: INTRO, questions: ["What do you do?"] } }, meta: { grammarTopicId: null, vocabIds: [] } } };
 
 describe("conversation session", () => {
-  it("getWarmup on a lesson without a session -> empty state", async () => {
+  it("getConversation on a lesson without a session -> empty state", async () => {
     const { db } = makeFakeDb({ lessons: [lesson] });
-    expect(await getWarmup("L1", db)).toEqual({ status: null, turns: [], review: null });
+    expect(await getConversation("L1", "WARMUP", db)).toEqual({ status: null, turns: [], review: null });
   });
 
   it("start creates the session and the partner opening turn from the plan intro", async () => {
     const { db, state } = makeFakeDb({ lessons: [lesson] });
-    const res = await startWarmup("L1", db);
+    const res = await startConversation("L1", "WARMUP", db);
     expect(res.status).toBe("ACTIVE");
     expect(res.review).toBeNull();
     expect(res.turns).toHaveLength(1);
@@ -30,8 +30,8 @@ describe("conversation session", () => {
 
   it("second start returns the same turns without duplicating", async () => {
     const { db, state } = makeFakeDb({ lessons: [lesson] });
-    const first = await startWarmup("L1", db);
-    const second = await startWarmup("L1", db);
+    const first = await startConversation("L1", "WARMUP", db);
+    const second = await startConversation("L1", "WARMUP", db);
     expect(second).toEqual(first);
     expect(state.sessions).toHaveLength(1);
     expect(state.turns).toHaveLength(1);
@@ -45,25 +45,25 @@ describe("conversation session", () => {
     (db.conversationSession as unknown as { findUnique: unknown }).findUnique = async (args: unknown) => {
       calls++;
       if (calls === 1) {
-        await startWarmup("L1", { ...db, conversationSession: { ...db.conversationSession, findUnique: origFind } } as typeof db);
+        await startConversation("L1", "WARMUP", { ...db, conversationSession: { ...db.conversationSession, findUnique: origFind } } as typeof db);
         return null;
       }
       return (origFind as (a: unknown) => Promise<unknown>)(args);
     };
-    const res = await startWarmup("L1", db);
+    const res = await startConversation("L1", "WARMUP", db);
     expect(res.turns).toHaveLength(1);
     expect(state.sessions).toHaveLength(1);
   });
 
   it("start on a missing lesson -> LessonNotFoundError", async () => {
     const { db } = makeFakeDb();
-    await expect(startWarmup("nope", db)).rejects.toBeInstanceOf(LessonNotFoundError);
+    await expect(startConversation("nope", "WARMUP", db)).rejects.toBeInstanceOf(LessonNotFoundError);
   });
 
-  it("getWarmup returns turns ordered by turnIndex and the stored review", async () => {
+  it("getConversation returns turns ordered by turnIndex and the stored review", async () => {
     const review = { topIssues: ["tense"], counts: { minor: 1, moderate: 0, major: 0 }, errorsAdded: 0 };
     const { db, state } = makeFakeDb({ lessons: [lesson] });
-    await startWarmup("L1", db);
+    await startConversation("L1", "WARMUP", db);
     const sid = state.sessions[0].id;
     state.turns.push(
       { id: "x2", lessonId: "L1", sessionId: sid, role: "partner", text: "b", turnIndex: 2, corrections: null, createdAt: new Date() },
@@ -71,7 +71,7 @@ describe("conversation session", () => {
     );
     state.sessions[0].status = "ANALYZED";
     state.sessions[0].review = review;
-    const res = await getWarmup("L1", db);
+    const res = await getConversation("L1", "WARMUP", db);
     expect(res.status).toBe("ANALYZED");
     expect(res.review).toEqual(review);
     expect(res.turns.map((t) => t.turnIndex)).toEqual([0, 1, 2]);
@@ -79,49 +79,49 @@ describe("conversation session", () => {
     expect(res.turns[2].quickFix).toBeNull();
   });
 
-  it("setWarmupStatus SKIPPED creates the session if missing and sets endedAt", async () => {
+  it("setConversationStatus SKIPPED creates the session if missing and sets endedAt", async () => {
     const { db, state } = makeFakeDb({ lessons: [lesson] });
-    const res = await setWarmupStatus("L1", "SKIPPED", db);
+    const res = await setConversationStatus("L1", "WARMUP", "SKIPPED", db);
     expect(res.status).toBe("SKIPPED");
     expect(state.sessions[0].endedAt).toBeInstanceOf(Date);
   });
 
-  it("setWarmupStatus SKIPPED on an active session sets status and endedAt", async () => {
+  it("setConversationStatus SKIPPED on an active session sets status and endedAt", async () => {
     const { db, state } = makeFakeDb({ lessons: [lesson] });
-    await startWarmup("L1", db);
-    await setWarmupStatus("L1", "SKIPPED", db);
+    await startConversation("L1", "WARMUP", db);
+    await setConversationStatus("L1", "WARMUP", "SKIPPED", db);
     expect(state.sessions[0].status).toBe("SKIPPED");
     expect(state.sessions[0].endedAt).toBeInstanceOf(Date);
   });
 
-  it("setWarmupStatus UNAVAILABLE marks an active session without ending it", async () => {
+  it("setConversationStatus UNAVAILABLE marks an active session without ending it", async () => {
     const { db, state } = makeFakeDb({ lessons: [lesson] });
-    await startWarmup("L1", db);
-    await setWarmupStatus("L1", "UNAVAILABLE", db);
+    await startConversation("L1", "WARMUP", db);
+    await setConversationStatus("L1", "WARMUP", "UNAVAILABLE", db);
     expect(state.sessions[0].status).toBe("UNAVAILABLE");
     expect(state.sessions[0].endedAt).toBeNull();
   });
 
-  it("setWarmupStatus never overwrites ANALYZED", async () => {
+  it("setConversationStatus never overwrites ANALYZED", async () => {
     const { db, state } = makeFakeDb({ lessons: [lesson] });
-    await startWarmup("L1", db);
+    await startConversation("L1", "WARMUP", db);
     state.sessions[0].status = "ANALYZED";
-    await setWarmupStatus("L1", "SKIPPED", db);
-    await setWarmupStatus("L1", "UNAVAILABLE", db);
+    await setConversationStatus("L1", "WARMUP", "SKIPPED", db);
+    await setConversationStatus("L1", "WARMUP", "UNAVAILABLE", db);
     expect(state.sessions[0].status).toBe("ANALYZED");
     expect(state.sessions[0].endedAt).toBeNull();
   });
 
   it("UNAVAILABLE does not reopen a SKIPPED session", async () => {
     const { db, state } = makeFakeDb({ lessons: [lesson] });
-    await setWarmupStatus("L1", "SKIPPED", db);
-    await setWarmupStatus("L1", "UNAVAILABLE", db);
+    await setConversationStatus("L1", "WARMUP", "SKIPPED", db);
+    await setConversationStatus("L1", "WARMUP", "UNAVAILABLE", db);
     expect(state.sessions[0].status).toBe("SKIPPED");
   });
 
-  it("setWarmupStatus on a missing lesson -> LessonNotFoundError", async () => {
+  it("setConversationStatus on a missing lesson -> LessonNotFoundError", async () => {
     const { db } = makeFakeDb();
-    await expect(setWarmupStatus("nope", "SKIPPED", db)).rejects.toBeInstanceOf(LessonNotFoundError);
+    await expect(setConversationStatus("nope", "WARMUP", "SKIPPED", db)).rejects.toBeInstanceOf(LessonNotFoundError);
   });
 });
 
@@ -130,14 +130,14 @@ describe("session metadata", () => {
 
   it("a started conversation records the chat prompts and models, outside the state sent to the browser", async () => {
     const { db, state } = makeFakeDb({ lessons });
-    await startWarmup("L1", db);
+    await startConversation("L1", "WARMUP", db);
     expect(state.sessions[0].meta).toEqual(chatMeta());
-    expect(await getWarmup("L1", db)).not.toHaveProperty("meta");
+    expect(await getConversation("L1", "WARMUP", db)).not.toHaveProperty("meta");
   });
 
   it("a conversation skipped before it started has none", async () => {
     const { db, state } = makeFakeDb({ lessons });
-    await setWarmupStatus("L1", "SKIPPED", db);
+    await setConversationStatus("L1", "WARMUP", "SKIPPED", db);
     expect(state.sessions[0].meta).toBeNull();
   });
 });
