@@ -135,7 +135,7 @@ model ErrorRecord {
   grammarTopicId String? // FK to GrammarTopic for exact mastery matching; NULL for vocab / non-grammar errors
   grammarTopic GrammarTopic? @relation(fields: [grammarTopicId], references: [id])
   category     String   // human-readable label, e.g. "Present Perfect vs Past Simple", "vocab: phrasal verbs"
-  description  String   // what exactly went wrong; one `- example` line per mistake (M3c: one ErrorRecord per (lessonId, grammarTopicId, category) - a repeat cause appends a new example line instead of a new row - keeping only the last 5)
+  description  String   // what exactly went wrong; one `- example` line per mistake (M3c: one ErrorRecord per (lessonId, grammarTopicId, category) - a repeat cause, also from a later lesson while the record is open, appends a new example line instead of a new row - keeping only the last 5)
   source       ErrorSource // CONVERSATION | EXERCISE | WRITING
   status       ErrorStatus @default(NEW) // NEW | REVIEWING | MASTERED
   correctStreak Int     @default(0)  // consecutive correct reinforcement answers
@@ -346,7 +346,9 @@ alternate after that). The real-time loop and the teaching feedback are split:
   `severity ∈ minor | moderate | major`. Findings are written back to `ConversationTurn.corrections`
   (all severities, for the review UI). **Only `major` findings** are converted to `ErrorRecord`s
   (`source: CONVERSATION`), deduplicated by `(lessonId, grammarTopicId ?? category)` — an existing
-  record for this lesson with the same key gets its example appended instead of a new row — so
+  record for this lesson with the same key gets its example appended instead of a new row, and so does an
+  open record of the same grammar topic or word from an earlier lesson (streak lost, due within a day;
+  `src/lib/review/logMistake.ts`, used by exercises too) — so
   spaced-repetition isn't flooded by minor slips. `ErrorRecord.category` is the topic title for a
   finding with a valid `grammarTopicId`; otherwise `vocab: <word>` when the model's category starts
   with `vocab:`, and exactly `general` for anything else (e.g. "Articles" and "article usage",

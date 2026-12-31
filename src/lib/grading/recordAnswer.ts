@@ -1,18 +1,11 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { completeWrittenBlockIfDone } from "../curriculum/completeLesson";
+import { appendExample, logMistake } from "../review/logMistake";
 import { nextErrorState } from "../review/schedule";
 import { creditedByExercises, creditedBySpeech, vocabUpdate, withoutCredited, withoutSpoken, type VocabStatusName } from "./answerZone";
 import type { Answer, ErrorEntry, GradeResult, VocabOutcome } from "./types";
 
 export type RecordAnswerDb = Pick<PrismaClient, "$transaction">;
-export const MAX_EXAMPLES = 5;
-const DAY_MS = 86_400_000;
-
-export function appendExample(description: string, example: string): string {
-  const lines = description.split("\n").filter(Boolean);
-  lines.push(`- ${example}`);
-  return lines.slice(-MAX_EXAMPLES).join("\n");
-}
 
 export function feedbackText(r: GradeResult): string {
   return r.feedback?.explanation ?? r.feedback?.summary ?? r.explain;
@@ -86,23 +79,7 @@ export async function recordAnswer(db: RecordAnswerDb, input: RecordInput): Prom
       }
     }
 
-    for (const e of input.errors) {
-      const existing = await tx.errorRecord.findFirst({
-        where: { lessonId: input.lessonId, grammarTopicId: e.grammarTopicId, category: e.category },
-        select: { id: true, description: true },
-      });
-      if (existing) {
-        await tx.errorRecord.update({ where: { id: existing.id }, data: { description: appendExample(existing.description, e.example) } });
-      } else {
-        await tx.errorRecord.create({
-          data: {
-            lessonId: input.lessonId, grammarTopicId: e.grammarTopicId, category: e.category,
-            description: appendExample("", e.example), source: e.source, status: "NEW",
-            nextReviewAt: new Date(input.now.getTime() + DAY_MS),
-          },
-        });
-      }
-    }
+    for (const e of input.errors) await logMistake(tx, { ...e, lessonId: input.lessonId }, input.now);
     await completeWrittenBlockIfDone(tx, input.lessonId, input.now);
     return { recorded: true, result } as const;
   });

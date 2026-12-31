@@ -45,7 +45,7 @@ export interface ConversationReviewData {
   topIssues: string[];
   counts: { minor: number; moderate: number; major: number };
   errorsAdded: number;
-  /** M6a: records of this lesson that got another example; absent when none. */
+  /** M6a: mistakes that joined a record already on the review list; absent when none. */
   errorsRepeated?: number;
   /** M5d; absent in reviews stored before it. */
   strengths?: ConversationStrength[];

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
-import { appendExample, feedbackText, recordAnswer, type RecordAnswerDb, type RecordInput } from "./recordAnswer";
+import { appendExample } from "../review/logMistake";
+import { feedbackText, recordAnswer, type RecordAnswerDb, type RecordInput } from "./recordAnswer";
 import type { GradeResult } from "./types";
 
 const now = new Date("2026-09-25T10:00:00Z");
@@ -38,7 +39,7 @@ function fakeDb(over: { others?: unknown[]; sessions?: unknown[]; count?: number
     errorRecord: {
       findFirst: rec("errorRecord.findFirst", over.existingError ?? null),
       findUnique: rec("errorRecord.findUnique", over.reviewedError ?? null),
-      create: rec("errorRecord.create", {}),
+      create: rec("errorRecord.create", { id: "new" }),
       update: rec("errorRecord.update", {}),
     },
   };
@@ -53,7 +54,7 @@ describe("recordAnswer", () => {
     expect(out).toMatchObject({ recorded: true });
     expect(f.log).toEqual([
       "exercise.findMany", "conversationSession.findMany", "exercise.updateMany", "lesson.updateMany",
-      "vocabItem.findUnique", "vocabItem.update", "errorRecord.findFirst", "errorRecord.create",
+      "vocabItem.findUnique", "vocabItem.update", "errorRecord.findFirst", "errorRecord.findFirst", "errorRecord.create",
       "$queryRaw", "lesson.findUnique",
     ]);
     expect(f.calls["exercise.updateMany"][0]).toMatchObject({

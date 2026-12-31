@@ -1,10 +1,9 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { completeJson } from "@/lib/llm";
 import type { CompleteArgs } from "../llm/types";
-import { appendExample } from "../grading/recordAnswer";
 import { creditedByExercises, creditedBySpeech, vocabUpdate, type VocabStatusName } from "../grading/answerZone";
 import { clip } from "../grading/errorEntries";
-import { nextErrorState } from "../review/schedule";
+import { logMistake } from "../review/logMistake";
 import type { LessonPlan } from "../lesson/createLesson";
 import {
   conversationAnalysisPrompt,
@@ -40,8 +39,6 @@ import {
   type WordRange,
   wordSentences,
 } from "./usedWords";
-
-const DAY_MS = 86_400_000;
 
 export type AnalyzeDb = ConversationDb & Pick<PrismaClient, "errorRecord" | "exercise" | "$transaction">;
 
@@ -233,35 +230,13 @@ export async function finishConversation(lessonId: string, mode: ConversationMod
       });
     }
 
-    let errorsAdded = 0;
     const added = new Set<string>();
     const repeated = new Set<string>();
     for (const f of majors) {
-      const example = clip(`${f.original} -> ${f.corrected}`);
-      const existing = await errorDb.errorRecord.findFirst({
-        where: { lessonId, grammarTopicId: f.grammarTopicId, category: f.recordCategory },
-        select: { id: true, description: true, status: true, correctStreak: true },
-      });
-      if (existing) {
-        // a mastered mistake made again goes back to the review list; an open one keeps its schedule
-        const relapse = existing.status === "MASTERED" ? { ...nextErrorState(existing, false, now), masteredAt: null } : {};
-        await errorDb.errorRecord.update({ where: { id: existing.id }, data: { description: appendExample(existing.description, example), ...relapse } });
-        if (!added.has(existing.id)) repeated.add(existing.id);
-      } else {
-        const created = await errorDb.errorRecord.create({
-          data: {
-            lessonId,
-            grammarTopicId: f.grammarTopicId,
-            category: f.recordCategory,
-            description: appendExample("", example),
-            source: "CONVERSATION",
-            status: "NEW",
-            nextReviewAt: new Date(now.getTime() + DAY_MS),
-          },
-        });
-        added.add(created.id);
-        errorsAdded++;
-      }
+      const mistake = { lessonId, grammarTopicId: f.grammarTopicId, category: f.recordCategory, source: "CONVERSATION" as const, example: clip(`${f.original} -> ${f.corrected}`) };
+      const logged = await logMistake(errorDb, mistake, now);
+      if (logged.added) added.add(logged.id);
+      else if (!added.has(logged.id)) repeated.add(logged.id);
     }
 
     const answered = await errorDb.exercise.findMany({ where: { lessonId, answeredAt: { not: null } }, select: { result: true } });
@@ -278,7 +253,7 @@ export async function finishConversation(lessonId: string, mode: ConversationMod
     }
 
     const meta: SessionMeta = { ...(session.meta as SessionMeta | null), ...analysisMeta() };
-    const finalReview: ConversationReviewData = { ...reviewBase, errorsAdded, ...(repeated.size ? { errorsRepeated: repeated.size } : {}), vocabCredit };
+    const finalReview: ConversationReviewData = { ...reviewBase, errorsAdded: added.size, ...(repeated.size ? { errorsRepeated: repeated.size } : {}), vocabCredit };
     await errorDb.conversationSession.update({
       where: { id: session.id },
       data: { status: "ANALYZED", review: finalReview as unknown as Prisma.InputJsonValue, meta: meta as unknown as Prisma.InputJsonValue, endedAt: now },
