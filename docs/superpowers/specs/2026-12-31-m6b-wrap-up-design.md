@@ -18,7 +18,7 @@ take away, and gives the next lesson something to build on.
    used well / practise again / not used yet) and **For the next lesson** (1-3 notes).
 3. The notes say *how* to practise ("more questions", "a scene where they have to disagree"). Theme and
    grammar of the next lesson are still chosen by code; the notes must not name others.
-4. The next generation gets the notes of the newest completed lesson and the last three summaries.
+4. The next generation gets the notes of the newest completed lesson and the summaries of the last three.
 5. Claude unavailable: the lesson stays finished, the screen says so and offers **Try again**, also
    after a reload. The learner is never blocked.
 6. Finishing twice returns the stored summary: no second call.
@@ -34,8 +34,8 @@ take away, and gives the next lesson something to build on.
 
 ## Technical decisions
 
-- `POST /api/lesson/complete {lessonId}` -> `200` wrap-up, `400`, `404`, `409` when the written block is
-  not complete, `502` when Claude failed (the lesson is already `COMPLETED`).
+- `POST /api/lesson/complete {lessonId}` -> `200` wrap-up, `400`, `404`, `409` while a
+  playable exercise is unanswered, `502` when Claude failed (the lesson is already `COMPLETED`).
 - New role `lesson_summary` (Claude, overridable by `LLM_ROLE_LESSON_SUMMARY`).
 - No migration: `Lesson.summary` holds JSON `{version, wentWell, keepWorking}`, `Lesson.nextPlan` a JSON
   array of notes. Unreadable values count as absent.

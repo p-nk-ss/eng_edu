@@ -9,6 +9,7 @@ describe("resolveProviderName", () => {
   it("routes teaching roles to agent by default", () => {
     expect(resolveProviderName("lesson_generation", {})).toBe("agent");
     expect(resolveProviderName("translation_check", {})).toBe("agent");
+    expect(resolveProviderName("lesson_summary", {})).toBe("agent");
   });
 
   it("honors an LLM_ROLE_<ROLE> override", () => {

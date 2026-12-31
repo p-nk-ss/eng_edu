@@ -7,6 +7,7 @@ import { prisma } from "../db";
 import type { GradeResult } from "../grading/types";
 import type { LessonPlan } from "./createLesson";
 import { parseExercise } from "./exerciseSchemas";
+import { parseNotes, parseSummary, wordOutcomes, type WrapUp } from "./wrapUpText";
 import { toExerciseView, type ExerciseView } from "./lessonView";
 
 export type PlayerLessonDb = Pick<
@@ -48,11 +49,13 @@ export interface PlayerLesson {
   warmup: { available: boolean; theme: string | null; state: ConversationState };
   /** The role-play after the exercises (M6a): `brief` is null when the plan has none; `state` is the SCENARIO session. */
   scenario: { brief: ScenarioBrief | null; state: ConversationState };
+  /** M6b: `data` is null until the summary is written (also on a finished lesson when Claude was unavailable). */
+  wrapUp: { finished: boolean; data: WrapUp | null };
 }
 
 /** Everything the player page needs, with no answer keys (only stored results of answered items). */
 export async function loadLessonForPlayer(id: string, db: PlayerLessonDb = prisma as unknown as PlayerLessonDb): Promise<PlayerLesson | null> {
-  const lesson = await db.lesson.findUnique({ where: { id }, select: { id: true, theme: true, plan: true, date: true } });
+  const lesson = await db.lesson.findUnique({ where: { id }, select: { id: true, theme: true, plan: true, date: true, status: true, summary: true, nextPlan: true } });
   if (!lesson) return null;
   const plan = lesson.plan as unknown as Partial<LessonPlan> | null;
 
@@ -90,7 +93,8 @@ export async function loadLessonForPlayer(id: string, db: PlayerLessonDb = prism
   const vocabIds = plan?.meta?.vocabIds ?? [];
   const vocabRows = vocabIds.length ? await db.vocabItem.findMany({ where: { id: { in: vocabIds } }, select: { id: true, headword: true } }) : [];
   const headwordById = new Map(vocabRows.map((v) => [v.id, v.headword]));
-  const vocab = vocabIds.flatMap((vid) => (headwordById.has(vid) ? [headwordById.get(vid)!] : []));
+  const words = vocabIds.flatMap((id) => (headwordById.has(id) ? [{ id, headword: headwordById.get(id)! }] : []));
+  const vocab = words.map((w) => w.headword);
 
   const topicLessonNumber = topicId
     ? await db.lesson.count({ where: { plan: { path: ["meta", "grammarTopicId"], equals: topicId }, date: { lte: lesson.date } } })
@@ -117,8 +121,19 @@ export async function loadLessonForPlayer(id: string, db: PlayerLessonDb = prism
   const scene = scenarioOf(plan);
   const scenarioState: ConversationState = scene ? await getConversation(lesson.id, "SCENARIO", db) : { status: null, turns: [], review: null };
 
+  const finished = lesson.status === "COMPLETED";
+  const summary = finished ? parseSummary(lesson.summary) : null;
+
   return {
     lessonId: lesson.id,
+    wrapUp: {
+      finished,
+      data: summary && {
+        summary,
+        notes: parseNotes(lesson.nextPlan),
+        words: wordOutcomes(words, items.map((i) => i.result), [warmupState.review, scenarioState.review]),
+      },
+    },
     themeLabel,
     warmup: { available: warmupAvailable, theme: themeLabel, state: warmupState },
     scenario: { brief: scene && { title: scene.title, role: scene.role, goal: scene.goal }, state: scenarioState },

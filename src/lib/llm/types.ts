@@ -3,6 +3,7 @@ export type Role =
   | "lesson_generation"
   | "conversation_check"
   | "conversation_analysis"
+  | "lesson_summary"
   | "writing_feedback"
   | "translation_check";
 

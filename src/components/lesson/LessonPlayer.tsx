@@ -15,6 +15,7 @@ import { LessonIntro } from "./LessonIntro";
 import { LessonResults } from "./LessonResults";
 import { ResultPanel } from "./ResultPanel";
 import { ScenarioBriefing } from "./ScenarioBriefing";
+import { useWrapUp } from "./useWrapUp";
 
 type Phase = "answering" | "checking" | "graded" | "error";
 
@@ -79,6 +80,7 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
     brief && isOpen("SCENARIO", lesson.scenario.state.status) && firstOpen(lesson.items) === lesson.items.length ? "playing" : "closed",
   );
   const [fromResults, setFromResults] = useState(false);
+  const wrapUp = useWrapUp(lesson.lessonId, lesson.wrapUp);
   const [sceneDone, setSceneDone] = useState(false);
   const sceneClosed = useRef(false);
   const sceneOpen = brief !== null && !sceneDone && (scenarioState.status === null || isOpen("SCENARIO", scenarioState.status));
@@ -223,7 +225,8 @@ export function LessonPlayer({ lesson }: { lesson: PlayerLesson }) {
       <div className="flex flex-col gap-6">
         {header}
         <LessonResults items={items} warmup={{ ...lesson.warmup, state: warmupState }}
-          scenario={{ brief, state: scenarioState }} onOpenScenario={sceneOpen ? openFromResults : undefined} />
+          scenario={{ brief, state: scenarioState }} onOpenScenario={sceneOpen ? openFromResults : undefined}
+          wrapUp={wrapUp} />
       </div>
     );
   }

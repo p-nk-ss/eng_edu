@@ -30,6 +30,7 @@ const grammarLesson: PlayerLesson = {
   },
   warmup: { available: false, theme: "Work & careers", state: { status: null, turns: [], review: null } },
   scenario: { brief: null, state: { status: null, turns: [], review: null } },
+  wrapUp: { finished: false, data: null },
 };
 
 const vocabOnlyLesson: PlayerLesson = {
@@ -40,6 +41,7 @@ const vocabOnlyLesson: PlayerLesson = {
   intro: { learnerLevel: "B1", grammar: null, topicLessonNumber: null, vocab: ["bread", "milk"] },
   warmup: { available: false, theme: "Food & drink", state: { status: null, turns: [], review: null } },
   scenario: { brief: null, state: { status: null, turns: [], review: null } },
+  wrapUp: { finished: false, data: null },
 };
 
 describe("LessonIntro", () => {

@@ -55,6 +55,8 @@ export interface GenerationInputs {
   summaries: string[];
   /** Past mistakes to practise this lesson (Task 1's planReview), up to MAX_REVIEW; [] when none are due. */
   review: ReviewItem[];
+  /** How to practise, written at the end of the previous lesson (M6b); [] when there is none. */
+  notes: string[];
 }
 
 /** Literal JSON shape per exercise type (SPEC.md §Exercise Types). Only requested shapes are sent. */
@@ -95,6 +97,9 @@ function systemPrompt(input: GenerationInputs): string {
             " Review exercises have no \"hint\", and no part of a review exercise (including an open-cloze \"root\") may state or contain the correction.",
         ]
       : []),
+    ...(input.notes.length > 0
+      ? ['"notes" come from the end of the learner\'s last lesson: follow them in the exercises, the warm-up and the scenario wherever they fit. They never change the theme, the grammar focus, the target words or the exercise types.']
+      : []),
     `Every exercise has "explain": a short English explanation (${L.explain.min}-${L.explain.max} characters) shown after grading.`,
     "Write everything in English. Russian is allowed ONLY in the \"source\" field of a translation exercise.",
     "",
@@ -121,6 +126,7 @@ export function lessonGenerationPrompt(input: GenerationInputs): CompleteArgs {
     vocab: input.vocab,
     exercises: input.mix.map((t) => EXERCISE_TYPE_TAGS[t]),
     recentSummaries: input.summaries,
+    ...(input.notes.length > 0 ? { notes: input.notes } : {}),
     ...(input.review.length > 0
       ? {
           review: input.review.map((r, index) => ({

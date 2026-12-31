@@ -5,6 +5,7 @@ const DEFAULT_ROUTES: Record<Role, ProviderName> = {
   lesson_generation: "agent",
   conversation_check: "local",
   conversation_analysis: "agent",
+  lesson_summary: "agent",
   writing_feedback: "agent",
   translation_check: "agent",
 };

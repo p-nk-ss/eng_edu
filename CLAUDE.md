@@ -193,7 +193,15 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     the analysis adds a goal verdict (`ConversationSession.review.goal`) that affects no score; briefing
     screen (`ScenarioBriefing.tsx`); no migration. Open: the owner's live check. See
     `docs/superpowers/specs/2026-12-31-m6a-scenario-design.md`.
-  - M6b wrap-up (summary, next plan), M6c history page - not started.
+  - **M6b** ✅ - wrap-up: "Finish lesson" on the results screen (`POST /api/lesson/complete`,
+    `src/lib/lesson/wrapUp.ts`) marks the lesson `COMPLETED`, then one Claude call (role `lesson_summary`)
+    writes the summary (`Lesson.summary`, JSON) and 1-3 notes for the next lesson (`Lesson.nextPlan`, JSON
+    array); generation reads the newest completed lesson's notes and the last three summaries; theme and
+    grammar stay with the code; Claude down = finished without a summary, "Try again"; a finished lesson lets
+    Start create a new one the same day. No migration. A mistake repeated in a later lesson joins the open
+    record of the same topic or word (`src/lib/review/logMistake.ts`). Open: the owner's live check. See
+    `docs/superpowers/specs/2026-12-31-m6b-wrap-up-design.md`.
+  - M6c history page - not started.
 
 ## Dev guidelines
 

@@ -6,6 +6,8 @@ import type { ConversationState } from "@/lib/conversation/session";
 import type { GoalOutcome } from "@/lib/prompts/conversationAnalysis";
 import { TYPE_LABELS, viewExcerpt } from "@/lib/lesson/lessonView";
 import { ResultPanel } from "./ResultPanel";
+import type { WrapUpState } from "./useWrapUp";
+import { WrapUp } from "./WrapUp";
 
 function Ring({ value, total }: { value: number; total: number }) {
   const r = 36;
@@ -47,12 +49,13 @@ export function scenarioLine(scenario: PlayerLesson["scenario"] | undefined): st
   return text && `Role-play: ${outcome ? `${GOAL_TEXT[outcome]}, ` : ""}${text}`;
 }
 
-export function LessonResults({ items, warmup, scenario, onOpenScenario }: {
+export function LessonResults({ items, warmup, scenario, onOpenScenario, wrapUp }: {
   items: PlayerItem[];
   warmup?: PlayerLesson["warmup"];
   scenario?: PlayerLesson["scenario"];
   /** Given when the lesson's role-play has not been played yet. */
   onOpenScenario?: () => void;
+  wrapUp?: WrapUpState;
 }) {
   const correct = items.filter((i) => i.result?.isCorrect).length;
   const conversation = conversationLine(warmup);
@@ -66,7 +69,7 @@ export function LessonResults({ items, warmup, scenario, onOpenScenario }: {
       <div className="flex items-center gap-4">
         <Ring value={correct} total={items.length} />
         <div>
-          <h2 id="results-title" ref={headingRef} tabIndex={-1} className="font-display text-2xl font-extrabold outline-none">Lesson exercises done</h2>
+          <h2 id="results-title" ref={headingRef} tabIndex={-1} className="font-display text-2xl font-extrabold outline-none">{wrapUp?.finished ? "Lesson complete" : "Lesson exercises done"}</h2>
           <p className="text-lg tabular-nums">{correct} of {items.length} correct</p>
         </div>
       </div>
@@ -94,6 +97,7 @@ export function LessonResults({ items, warmup, scenario, onOpenScenario }: {
           </button>
         </div>
       )}
+      {wrapUp && <WrapUp state={wrapUp} scenePending={onOpenScenario !== undefined} />}
       <ol className="flex flex-col gap-2">
         {items.map(({ view, result, section }) => (
           <li key={view.id} className="rounded-card border border-border bg-surface p-3">
@@ -111,7 +115,7 @@ export function LessonResults({ items, warmup, scenario, onOpenScenario }: {
           </li>
         ))}
       </ol>
-      <Link href="/" className="flex min-h-11 items-center justify-center self-start rounded-xl bg-primary px-5 py-3 font-display font-bold text-on-primary hover:opacity-90">
+      <Link href="/" className="flex min-h-11 items-center justify-center self-start rounded-xl border border-border bg-surface px-5 py-3 font-display font-bold text-foreground hover:bg-surface-2">
         Back to dashboard
       </Link>
     </section>

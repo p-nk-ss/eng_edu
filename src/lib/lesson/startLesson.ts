@@ -7,6 +7,7 @@ import { planExerciseMix } from "./exerciseMix";
 import type { ExerciseTypeName } from "./exerciseSchemas";
 import { generateLesson, type GenerationDeps } from "./generateLesson";
 import { findResumableLessonId } from "./resumable";
+import { parseNotes, parseSummary, summaryText } from "./wrapUpText";
 import { planReview, type DueError, type ReviewItem } from "../review/planReview";
 
 export type StartLessonDb = LessonInputsDb & CreateLessonDb & Pick<PrismaClient, "lesson">;
@@ -20,6 +21,7 @@ export function toGenerationInputs(
   mix: ExerciseTypeName[],
   summaries: string[],
   review: ReviewItem[] = [],
+  notes: string[] = [],
 ): GenerationInputs {
   const t = inputs.grammarTopic;
   return {
@@ -36,6 +38,7 @@ export function toGenerationInputs(
     mix,
     summaries,
     review,
+    notes,
   };
 }
 
@@ -82,15 +85,16 @@ async function runStartLesson(deps: { db?: StartLessonDb; generation: Generation
   const mix = planExerciseMix(lessonNumber, { hasGrammar: inputs.grammarTopic !== null });
 
   const recent = await db.lesson.findMany({
-    where: { status: "COMPLETED", summary: { not: null } },
+    where: { status: "COMPLETED" },
     orderBy: [{ date: "desc" }, { id: "desc" }],
     take: SUMMARY_HISTORY,
-    select: { summary: true },
+    select: { summary: true, nextPlan: true },
   });
-  const summaries = recent.map((l) => l.summary).filter((s): s is string => s !== null);
+  const summaries = recent.flatMap((l) => parseSummary(l.summary) ?? []).map(summaryText);
+  const notes = parseNotes(recent[0]?.nextPlan ?? null); // only the newest lesson's: older ones were already used
 
   const review = await reviewItemsFor(db, inputs.dueErrors);
-  const draft = await generateLesson(toGenerationInputs(inputs, mix, summaries, review), deps.generation);
+  const draft = await generateLesson(toGenerationInputs(inputs, mix, summaries, review, notes), deps.generation);
   const lessonId = await createLesson(db, draft, inputs, mix, now);
   return { lessonId, reused: false, attempts: draft.attempts, drops: draft.drops.length };
 }

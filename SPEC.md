@@ -105,8 +105,8 @@ model Lesson {
   writtenScore       Float?    // share of correct written answers, 0..1 (M4a); null until the written block is complete
   writtenCompletedAt DateTime? // set once, when the last written exercise is answered (M4a)
   plan        Json      // structured lesson plan (sections, topics, exercise specs)
-  summary     String?   // Claude-generated post-session summary
-  nextPlan    String?   // Claude-generated draft plan for the NEXT lesson
+  summary     String?   // M6b: JSON {version, wentWell, keepWorking}
+  nextPlan    String?   // M6b: JSON array of notes for the NEXT lesson (how to practise; theme and grammar stay with the code)
   exercises   Exercise[]
   turns       ConversationTurn[]
   conversations ConversationSession[] // M5a: one row per (lessonId, mode) - see ConversationSession below
@@ -297,7 +297,7 @@ A generated lesson plan contains these sections, in the order the lesson player 
    otherwise complete.
 3. **Written exercises** (10 min): 5–8 new exercises, a **mix of types** (see [Exercise Types](#exercise-types)). They practice the lesson's **deterministically selected** grammar focus + target vocab (Curriculum step 1) — Claude writes only the exercise *content*, not the focus. Objective types are checked locally; only translation/open-writing hit the LLM.
 4. **Speaking scenario** (5–10 min, M6a): role-play with a goal ("You're in a job interview for a QA position — convince the interviewer", "Call a hotel and change your booking"). Tutor (local LLM) stays in character, **no corrections mid-scenario**. The partner resists moderately, then gives in to a good reason. No quick fixes either. On section end, the same Claude transcript analysis + Conversation Review runs, with a verdict on the goal (`reached | partly | missed`, a reason, and the learner's deciding phrase when they really said it) that affects no score. Shown as a briefing screen (role, goal, Start / Skip) -> the conversation panel -> review -> results; a finished lesson whose scene never started offers it on the results screen. Design: `docs/superpowers/specs/2026-12-31-m6a-scenario-design.md`.
-5. **Wrap-up** (**M6 — not yet built**): user clicks "Finish lesson" → summary + next lesson plan generated and saved.
+5. **Wrap-up** (M6b): on the results screen the user clicks "Finish lesson" → the lesson becomes `COMPLETED`, one Claude call writes a summary (what went well, what to keep working on) and 1-3 notes for the next lesson; word outcomes are computed by code. Claude unavailable: the lesson stays finished, "Try again" writes the summary later.
 
 **M5c lesson order and conversation quality.** The player runs intro -> warm-up -> review -> written
 -> results (the conversation comes first; the review block moved after it). Conversation rules:
@@ -329,7 +329,7 @@ A generated lesson plan contains these sections, in the order the lesson player 
   explanation, hear the correction, say it), what to review, and how many mistakes were added; the full
   annotated conversation sits in a collapsed "Show full conversation" disclosure.
 
-**Implementation status:** the player runs warm-up -> review -> written -> scenario -> results; the wrap-up (5) ships in M6b.
+**Implementation status:** the player runs warm-up -> review -> written -> scenario -> results with the wrap-up on the results screen.
 
 **Conversation Review (both warm-up and scenario).** State lives in a `ConversationSession` row
 (one per `(lessonId, mode)`, `status: ACTIVE | ANALYZED | SKIPPED | UNAVAILABLE`); its
@@ -476,7 +476,7 @@ Every typed / accept-set field is compared after: trim → collapse internal whi
     `ANALYZED`/`SKIPPED`.
   - LM Studio being down never blocks lesson start or the written block — only `start`/`turn` on this
     section can 503; a session stuck `ACTIVE` simply resumes on reload.
-- `POST /api/lesson/complete` — generates summary + nextPlan, marks COMPLETED. (Conversation corrections are already committed by `/api/conversation/finish`; this route no longer materialises them.)
+- `POST /api/lesson/complete` (M6b) — `{lessonId}`; marks COMPLETED, then generates summary + nextPlan; idempotent; 409 while an exercise is unanswered, 502 when only the summary failed. (Conversation corrections are already committed by `/api/conversation/finish`; this route no longer materialises them.)
 - `GET /api/progress` — stats for dashboard.
 
 ## Prompting Requirements
@@ -486,7 +486,7 @@ All prompts (Claude **and** local-LLM) live in `/lib/prompts/` as typed template
 - **Exercise generation** (Claude): system prompt must demand **strict JSON only** (no markdown fences, no preamble) and, for every exercise, emit the **type-specific content shape** from [Exercise Types](#exercise-types) — including the correct answer(s) and explanations — so all objective types can be checked by local code without an LLM call. Parse with fence-stripping fallback; validate with a per-type zod schema; on parse failure retry once, with a compact summary of the validation issues added to the retry prompt. Only `TRANSLATION` and `OPEN_WRITING` are checked by Claude at answer time. The generation prompt states every validator bound from the same shared constants the zod schemas and `checkExercise` enforce — all defined in `src/lib/lesson/exerciseSchemas.ts` (`OPEN_WRITING_WORDS`, `MCQ_OPTIONS`, `CLOZE_GAPS`, `CHOICE_OPTIONS`, `OPEN_CLOZE_GAPS`, `MATCH_PAIRS`, `EXPLAIN_LIMITS`) — so the limits Claude is told and the limits validation applies cannot drift apart.
 - **Conversation partner** (local LLM, `conversation` role): system prompt includes profile, current CEFR level, the lesson's grammar topic and target vocab (to steer toward), and instructs the model to reply as a **partner only** — 2–4 sentences, spoken register, react to what the learner said, then either one short question or a statement about itself (none after two question replies in a row), with the grammar topic title and target vocab kept in the background (at most one per reply). It must perform **no corrections, no grammar explanations, no teaching**, even if the user asks (deflect: "we'll review at the end" and continue the conversation).
 - **Conversation analysis** (Claude, `conversation_analysis` role): input = full section transcript (turns with ids) + the lesson's grammar-topic list (with ids) + profile + CEFR level. Output = **strict-JSON** findings array `{turnId, grammarTopicId?, original, corrected, explanation, category, severity}` where `severity ∈ minor|moderate|major` and `grammarTopicId` is chosen from the supplied list or `null` (empty array if clean). Fence-stripping fallback, zod validation, retry once.
-- **Lesson generation** (Claude): input = profile + **deterministically selected grammar topic, theme and vocab list (see Curriculum section)** + the exercise-type mix + last 3 lesson summaries + due ErrorRecords (from M4) + previous `nextPlan` (from M4). Output = structured JSON lesson plan. The prompt must instruct Claude to build all sections around the given topic/vocab, not introduce other grammar focuses, and must ask for plausible, real-word learner-error distractors (never invented forms) in choice exercises.
+- **Lesson generation** (Claude): input = profile + **deterministically selected grammar topic, theme and vocab list (see Curriculum section)** + the exercise-type mix + last 3 lesson summaries + due ErrorRecords (from M4) + the newest completed lesson's notes (`nextPlan`, M6b). Output = structured JSON lesson plan. The prompt must instruct Claude to build all sections around the given topic/vocab, not introduce other grammar focuses, and must ask for plausible, real-word learner-error distractors (never invented forms) in choice exercises.
 
 ## Pages / UI
 

@@ -23,10 +23,14 @@ const inputs = {
   dueErrors: [],
 };
 
-function fakeDb(existing: unknown, opts: { grammarTopics?: unknown[] } = {}) {
+const completed = (went: string, notes: string[]) => ({
+  summary: JSON.stringify({ version: 1, wentWell: [went], keepWorking: [] }), nextPlan: JSON.stringify(notes),
+});
+
+function fakeDb(existing: unknown, opts: { grammarTopics?: unknown[]; recent?: unknown[] } = {}) {
   const findFirst = vi.fn().mockResolvedValue(existing);
   const count = vi.fn().mockResolvedValue(2);
-  const findMany = vi.fn().mockResolvedValue([{ summary: "s2" }, { summary: "s1" }]);
+  const findMany = vi.fn().mockResolvedValue(opts.recent ?? [completed("Second.", ["Ask more questions."]), completed("First.", ["Old note."])]);
   const grammarTopicFindMany = vi.fn().mockResolvedValue(opts.grammarTopics ?? []);
   return {
     db: { lesson: { findFirst, count, findMany }, grammarTopic: { findMany: grammarTopicFindMany } } as unknown as StartLessonDb,
@@ -72,14 +76,21 @@ describe("startLesson", () => {
     const genInputs = vi.mocked(generateLesson).mock.calls[0][0];
     expect(genInputs.mix).toContain("OPEN_WRITING"); // 2 existing lessons -> lesson 3
     expect(genInputs.grammar).toMatchObject({ id: "g1", title: "Past Perfect (had done)" });
-    expect(genInputs.summaries).toEqual(["s2", "s1"]);
+    expect(genInputs.summaries).toEqual(["Went well: Second.", "Went well: First."]);
+    expect(genInputs.notes).toEqual(["Ask more questions."]); // only the newest lesson's
     expect(vi.mocked(generateLesson).mock.calls[0][1]).toBe(generation);
 
-    expect(f.findMany.mock.calls[0][0]).toMatchObject({ where: { status: "COMPLETED", summary: { not: null } }, take: 3 });
+    expect(f.findMany.mock.calls[0][0]).toMatchObject({ where: { status: "COMPLETED" }, take: 3 });
     const createArgs = vi.mocked(createLesson).mock.calls[0];
     expect(createArgs[2]).toBe(inputs);
     expect(createArgs[3]).toEqual(genInputs.mix);
     expect(createArgs[4]).toBe(now);
+  });
+
+  it("unreadable summaries and notes, or a newest lesson without them, never break the start", async () => {
+    const f = fakeDb(null, { recent: [{ summary: null, nextPlan: null }, { summary: "plain text", nextPlan: "{" }, completed("First.", ["Old note."])] });
+    await startLesson({ db: f.db, generation, now });
+    expect(vi.mocked(generateLesson).mock.calls[0][0]).toMatchObject({ summaries: ["Went well: First."], notes: [] });
   });
 
   it("plans a vocab-only mix when the syllabus is mastered", async () => {

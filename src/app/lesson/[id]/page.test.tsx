@@ -16,6 +16,7 @@ describe("/lesson/[id]", () => {
       intro: { learnerLevel: "B1", grammar: null, topicLessonNumber: null, vocab: [] },
       warmup: { available: false, theme: "Work & careers", state: { status: null, turns: [], review: null } },
       scenario: { brief: null, state: { status: null, turns: [], review: null } },
+      wrapUp: { finished: false, data: null },
       items: [{ view: toExerciseView("e1", E.MULTIPLE_CHOICE), result: null, section: "written" }],
     });
     render(await LessonPage({ params: Promise.resolve({ id: "L1" }) }));

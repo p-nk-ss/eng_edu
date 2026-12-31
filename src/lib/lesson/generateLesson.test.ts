@@ -15,6 +15,7 @@ const inputs: GenerationInputs = {
   vocab: FIXTURE_VOCAB.map((v) => ({ ...v, pos: "noun", cefrLevel: "B1" })),
   mix: MIX,
   summaries: [],
+  notes: [],
   review: [],
 };
 const REVIEW_ITEMS: ReviewItem[] = [

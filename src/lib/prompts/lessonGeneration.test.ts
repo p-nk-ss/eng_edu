@@ -15,6 +15,7 @@ const input: GenerationInputs = {
   mix: ["MULTIPLE_CHOICE", "MATCH", "TRANSLATION"],
   summaries: ["Lesson 1: struggled with articles."],
   review: [],
+  notes: [],
 };
 
 const reviewItems: ReviewItem[] = [
@@ -33,6 +34,14 @@ describe("lessonGenerationPrompt", () => {
     expect(payload.exercises).toEqual(["mcq", "match", "translation"]);
     expect(payload.theme.label).toBe("Work & careers");
     expect(payload.recentSummaries).toEqual(["Lesson 1: struggled with articles."]);
+  });
+
+  it("mentions the notes from the last lesson only when there are any", () => {
+    const without = lessonGenerationPrompt(input);
+    expect(JSON.stringify(without)).not.toMatch(/notes/i);
+    const { system, messages } = lessonGenerationPrompt({ ...input, notes: ["Ask more questions."] });
+    expect(JSON.parse(messages[0].content.slice(messages[0].content.indexOf("{"))).notes).toEqual(["Ask more questions."]);
+    expect(system).toMatch(/"notes".*never change the theme, the grammar focus/i);
   });
 
   it("describes ONLY the requested exercise shapes, in the system prompt", () => {
