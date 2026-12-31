@@ -346,8 +346,8 @@ alternate after that). The real-time loop and the teaching feedback are split:
   record for this lesson with the same key gets its example appended instead of a new row — so
   spaced-repetition isn't flooded by minor slips. `ErrorRecord.category` is the topic title for a
   finding with a valid `grammarTopicId`; otherwise `vocab: <word>` when the model's category starts
-  with `vocab:`, and exactly `general` for anything else (e.g. "Articles" and "article usage" both
-  land in one `general` record) - the review screen still shows the model's own label from
+  with `vocab:`, and exactly `general` for anything else (e.g. "Articles" and "article usage",
+  both returned without a topic id, land in one `general` record) - the review screen still shows the model's own label from
   `ConversationTurn.corrections`. The analysis transaction first claims the session (conditional
   update to `ANALYZED`), so a concurrent second finish writes nothing; the session then stores the
   review payload and `endedAt` set; re-finishing an already `ANALYZED`/`SKIPPED` session just

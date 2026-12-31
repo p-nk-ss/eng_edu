@@ -39,7 +39,9 @@ Each item is independently shippable and has its own plan in `docs/superpowers/p
 - The model may pick only an id from that list, or null. Code checks the id; an unknown id becomes
   null and keeps today's `vocab: <word>` / `general` rule.
 - The prompt says: choose the most specific topic, and null rather than a loose match.
-- Consequence, intended: open errors on a topic already raise its priority in focus selection.
+- Consequence: the mistake gets review exercises on its own topic. Focus selection counts open errors
+  only for topics already being practised, so a mistake on a new or mastered topic does not bring a
+  lesson on it sooner (selection is not changed here).
 - Existing `general` records are not migrated.
 
 ### 2. "Say it" practice in the review
