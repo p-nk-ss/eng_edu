@@ -24,6 +24,7 @@ const SYNTHETIC = {
   intro: "Let's talk about your work. What does a typical day look like for you?",
   grammarId: "g1",
   grammarTitle: "Past Perfect (had done)",
+  reviewGrammarTitle: "Articles (a, an, the)",
   vocab: ["deadline", "colleague"],
 } as const;
 
@@ -137,6 +138,7 @@ async function main() {
         theme: SYNTHETIC.theme,
         intro: SYNTHETIC.intro,
         grammar: { title: SYNTHETIC.grammarTitle },
+        reviewGrammar: { title: SYNTHETIC.reviewGrammarTitle },
         noQuestion: lastTwoPartnerTurnsAsked(turns),
         vocab: [...SYNTHETIC.vocab],
         wrapUp: shouldWrapUp(learnerTurns),

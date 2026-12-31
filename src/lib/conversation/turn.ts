@@ -1,9 +1,11 @@
+import type { PrismaClient } from "@prisma/client";
 import { THEMES } from "../curriculum/themes";
 import type { LessonPlan } from "../lesson/createLesson";
 import { stream as llmStream } from "@/lib/llm";
 import type { CompleteArgs } from "../llm/types";
 import { conversationPartnerPrompt } from "../prompts/conversationPartner";
 import type { QuickFix } from "../prompts/quickFix";
+import { loadDueTarget } from "./dueTarget";
 import { createOneQuestionGuard } from "./oneQuestion";
 import { checkTurn } from "./quickFix";
 import {
@@ -26,13 +28,17 @@ import {
   type ConversationDb,
 } from "./session";
 
+/** A turn also reads the due mistakes. */
+export type TurnDb = ConversationDb & Pick<PrismaClient, "errorRecord">;
+
 export interface TurnDeps {
-  db?: ConversationDb;
+  db?: TurnDb;
   stream?: (args: CompleteArgs) => AsyncIterable<string>;
   /** Quick-fix check of the learner text (default: checkTurn, local model, 4 s timeout). */
   check?: (text: string, ctx: { level: string }) => Promise<QuickFix | null>;
   /** The request's abort signal: aborted after the check (e.g. Skip) -> no partner call, TurnAbortedError. */
   signal?: AbortSignal;
+  now?: Date;
 }
 
 /** Single-flight guard: lessons with a turn in progress (from validation until the stream finishes). */
@@ -52,7 +58,7 @@ export function __resetInFlight(): void {
  * when the provider fails before its first delta (the learner turn is then removed).
  */
 export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {}): Promise<ReadableStream<Uint8Array>> {
-  const db = deps.db ?? defaultDb();
+  const db = deps.db ?? (defaultDb() as TurnDb);
   const provider = deps.stream ?? ((args: CompleteArgs) => llmStream("conversation", args));
   const check = deps.check ?? ((t: string, ctx: { level: string }) => checkTurn(t, ctx));
 
@@ -74,7 +80,7 @@ export async function runTurn(lessonId: string, text: string, deps: TurnDeps = {
 
     // Prompt context first: a DB error here must not leave an orphaned learner row.
     const history = [...turns.map((t) => ({ role: t.role, text: t.text })), { role: "learner" as const, text: learnerText }];
-    const ctx = await promptContext(lesson.theme, lesson.plan, db);
+    const ctx = await promptContext(lesson.theme, lesson.plan, db, deps.now ?? new Date());
     const args = conversationPartnerPrompt({ ...ctx, noQuestion: lastTwoPartnerTurnsAsked(history), wrapUp: shouldWrapUp(learnerTurnCount(history)), history });
 
     const nextIndex = (turns.length ? turns[turns.length - 1].turnIndex : -1) + 1;
@@ -225,7 +231,7 @@ async function setOpenStatus(db: ConversationDb, id: string, status: "ACTIVE" | 
   await db.conversationSession.updateMany({ where: { id, status: { in: ["ACTIVE", "UNAVAILABLE"] } }, data: { status } });
 }
 
-async function promptContext(theme: string | null, rawPlan: unknown, db: ConversationDb) {
+async function promptContext(theme: string | null, rawPlan: unknown, db: TurnDb, now: Date) {
   const plan = rawPlan as Partial<LessonPlan> | null;
   const warmup = plan?.sections?.warmup;
 
@@ -246,6 +252,7 @@ async function promptContext(theme: string | null, rawPlan: unknown, db: Convers
     theme: THEMES.find((t) => t.key === theme)?.label ?? null,
     intro: warmup?.intro ?? "",
     grammar: topic ? { title: topic.title ?? topic.name } : null,
+    reviewGrammar: await loadDueTarget(db, topicId, now),
     vocab: vocabIds.flatMap((id) => (headwordById.has(id) ? [headwordById.get(id)!] : [])),
   };
 }

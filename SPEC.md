@@ -314,7 +314,9 @@ A generated lesson plan contains these sections, in the order the lesson player 
   then EITHER one short question about something the learner mentioned OR a statement about itself
   the learner can answer. When the last two partner turns (the opening counts) both asked a
   question, code tells the next reply to ask none. The lesson's grammar structure (title only) and
-  target words are background only: at most one per reply, most replies use none, never forced.
+  target words are background only: at most one per reply, most replies use none, never forced. Since
+  M5d the topic title of the most overdue open mistake on another grammar topic joins them, if any
+  (`src/lib/conversation/dueTarget.ts`); the conversation never updates that mistake's schedule.
   Stay on the thread; 2-4 short spoken sentences, plain text; never correct, even if asked
   ("We'll review everything at the end"). A streaming
   one-question guard (`src/lib/conversation/oneQuestion.ts`) cuts any text after the first

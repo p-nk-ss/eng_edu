@@ -77,6 +77,18 @@ describe("conversationPartnerPrompt", () => {
     expect(system).not.toContain("end with one follow-up question");
   });
 
+  it("adds a due structure as one more background target, by title only", () => {
+    const system = conversationPartnerPrompt({ ...input, reviewGrammar: { title: "articles" } }).system ?? "";
+    expect(system).toContain('the structure "past simple" and the structure "articles" and the words trail, scenery. Use at most ONE of them per reply');
+    expect(conversationPartnerPrompt({ ...input, reviewGrammar: null })).toEqual(conversationPartnerPrompt(input));
+  });
+
+  it("keeps the no-drilling rule when the due structure is the only target", () => {
+    const system = conversationPartnerPrompt({ ...input, grammar: null, vocab: [], reviewGrammar: { title: "articles" } }).system ?? "";
+    expect(system).toContain('(background only): the structure "articles". Use at most ONE');
+    expect(system).toContain("or stack several examples of the structure");
+  });
+
   it("adds wrap-up instructions only when wrapUp is true", () => {
     const withWrapUp = conversationPartnerPrompt({ ...input, wrapUp: true }).system ?? "";
     expect(withWrapUp).toContain("wrap up");

@@ -73,6 +73,35 @@ function addLearnerTurns(state: FakeState, n: number) {
 
 beforeEach(() => __resetInFlight());
 
+describe("runTurn - due mistake as a background target", () => {
+  const due = {
+    id: "e1", lessonId: "L0", grammarTopicId: "g2", category: "Past Simple", description: "- I goed -> I went", source: "EXERCISE", status: "REVIEWING",
+    correctStreak: 0, nextReviewAt: new Date(2026, 11, 1), createdAt: new Date(2026, 10, 1), masteredAt: null,
+  };
+  const topics = [
+    { id: "g1", title: "Present Perfect", name: "RAW", description: null },
+    { id: "g2", title: "Past Simple", name: "RAW2", description: null },
+  ];
+  const now = new Date(2026, 11, 31, 10);
+
+  it("gives the partner the topic title, never the example", async () => {
+    const { db } = await setup({ grammarTopics: topics, errorRecords: [due] });
+    const stream = vi.fn((_args: CompleteArgs) => gen(["Nice."])());
+    await readAll(await runTurn("L1", "hello", { db, stream, now }));
+    const system = stream.mock.calls[0][0].system;
+    expect(system).toContain('the structure "Present Perfect" and the structure "Past Simple"');
+    expect(system).not.toContain("goed");
+  });
+
+  it("a failing lookup never breaks the turn", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { db } = await setup({ grammarTopics: topics, errorRecords: [due] });
+    vi.spyOn(db.errorRecord, "findFirst").mockRejectedValue(new Error("db down") as never);
+    expect(await readAll(await runTurn("L1", "hello", { db, stream: gen(["Nice."]), now }))).toBe(`${H}Nice.`);
+    vi.restoreAllMocks();
+  });
+});
+
 describe("runTurn - validation", () => {
   it("rejects empty and whitespace-only text as invalid", async () => {
     const { db } = await setup();

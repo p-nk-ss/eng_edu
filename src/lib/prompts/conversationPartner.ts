@@ -10,6 +10,8 @@ export interface PartnerInput {
   intro: string;
   /** The lesson's grammar structure (title only - the description made the partner drill it). */
   grammar: { title: string } | null;
+  /** A structure from an older mistake that is due for review (title only). */
+  reviewGrammar?: { title: string } | null;
   vocab: string[];
   /** True when the last two partner replies both asked a question: this reply must not ask one. */
   noQuestion: boolean;
@@ -28,11 +30,12 @@ function buildSystem(input: PartnerInput): string {
 
   const targets = [
     input.grammar ? `the structure "${input.grammar.title}"` : null,
+    input.reviewGrammar ? `the structure "${input.reviewGrammar.title}"` : null,
     input.vocab.length ? `the words ${input.vocab.join(", ")}` : null,
   ].filter((t): t is string => t !== null);
   if (targets.length) {
     lines.push(
-      `Lesson targets (background only): ${targets.join(" and ")}. Use at most ONE of them per reply, and only where it fits what you would say anyway - most replies use none. Never change the topic${input.grammar ? " or stack several examples of the structure" : ""} to fit them in. Now and then, if it fits the thread, ask the kind of question whose natural answer would use them.`,
+      `Lesson targets (background only): ${targets.join(" and ")}. Use at most ONE of them per reply, and only where it fits what you would say anyway - most replies use none. Never change the topic${input.grammar || input.reviewGrammar ? " or stack several examples of the structure" : ""} to fit them in. Now and then, if it fits the thread, ask the kind of question whose natural answer would use them.`,
     );
   }
 
