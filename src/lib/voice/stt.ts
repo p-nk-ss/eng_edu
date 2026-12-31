@@ -16,6 +16,8 @@ export type SttEndReason = "user" | "idle" | "service" | "error";
 
 export interface SpeechHandlers {
   onInterim(text: string): void;
+  /** Recorded input only: the mic is off and the text is on its way. */
+  onTranscribing?(): void;
   /** Exactly once per start(), with every final recognised across transparent restarts, right before onEnd. */
   onFinal(text: string): void;
   onEnd(reason: SttEndReason): void;
