@@ -78,7 +78,8 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
 - **Prompt convention**: every prompt lives in `src/lib/prompts/<name>.ts` and exports (a) the zod
   response schema with its limit constants and (b) a function returning `CompleteArgs`; the prompt
   text is built from those same constants so it cannot drift from the schema. Call sites are
-  `completeJson(role, xPrompt(input), xSchema)`.
+  `completeJson(role, xPrompt(input), xSchema)`. Changing the text of a conversation prompt (partner,
+  quick fix, analysis) needs a bump of its `*_PROMPT_VERSION`; `versions.test.ts` fails otherwise.
 - **Env loading**: `.env.local` holds `DATABASE_URL` (create it in **UTF-8** — PowerShell defaults to
   UTF-16, which dotenv can't parse). `prisma.config.ts` loads `.env` then `.env.local`. Scripts run
   **directly** via `tsx` (not `prisma db seed`) must load `.env.local` **before** importing
@@ -177,7 +178,9 @@ over cloud Neon (single-user, offline) and over Docker (needless WSL2 overhead h
     speech and exercises, a later wrong exercise answer still counts;
     (5) ✅ the partner keeps one due grammar mistake as an extra background target, by title only
     (`src/lib/conversation/dueTarget.ts`);
-    (6) ✅ a Listening / Thinking / Speaking / Your turn badge (`src/lib/conversation/partnerState.ts`).
+    (6) ✅ a Listening / Thinking / Speaking / Your turn badge (`src/lib/conversation/partnerState.ts`);
+    (7) ✅ `ConversationSession.meta` (additive migration) records prompt versions and models
+    (`src/lib/conversation/sessionMeta.ts`).
 - M6 Scenarios + wrap-up.
 
 ## Dev guidelines

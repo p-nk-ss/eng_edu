@@ -168,7 +168,8 @@ model ConversationSession {
   lesson    Lesson             @relation(fields: [lessonId], references: [id])
   mode      ConversationMode
   status    ConversationStatus @default(ACTIVE) // ACTIVE | ANALYZED | SKIPPED | UNAVAILABLE
-  review    Json?              // once ANALYZED: { topIssues: string[]; counts: {minor,moderate,major}; errorsAdded: number }
+  review    Json?              // once ANALYZED: { topIssues: string[]; counts: {minor,moderate,major}; errorsAdded: number; M5d: strengths?, usedWords?, vocabCredit? }
+  meta      Json?              // M5d: prompt versions and models { partner, quickFix, analysis }: { prompt, model } each
   createdAt DateTime           @default(now())
   endedAt   DateTime?          // set when the session is ANALYZED or SKIPPED
   turns     ConversationTurn[]

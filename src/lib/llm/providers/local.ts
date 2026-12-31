@@ -5,6 +5,9 @@ export const FIRST_DELTA_TIMEOUT_MS = 60_000;
 /** Abort when no chunk has arrived for this long after the first content delta. */
 export const IDLE_TIMEOUT_MS = 30_000;
 
+/** Used when LOCAL_LLM_MODEL is not set. */
+export const DEFAULT_LOCAL_MODEL = "qwen/qwen3-14b";
+
 export interface LocalTimeouts {
   firstDeltaMs: number;
   idleMs: number;
@@ -88,7 +91,7 @@ export class LocalProvider implements Provider {
 
   constructor(
     private readonly url = process.env.LOCAL_LLM_URL ?? "http://localhost:1234/v1",
-    private readonly model = process.env.LOCAL_LLM_MODEL ?? "qwen/qwen3-14b",
+    private readonly model = process.env.LOCAL_LLM_MODEL ?? DEFAULT_LOCAL_MODEL,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly timeouts: LocalTimeouts = { firstDeltaMs: FIRST_DELTA_TIMEOUT_MS, idleMs: IDLE_TIMEOUT_MS },
   ) {}

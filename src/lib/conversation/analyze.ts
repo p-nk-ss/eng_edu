@@ -24,6 +24,7 @@ import {
   type WarmupState,
   type WarmupTurn,
 } from "./session";
+import { analysisMeta, type SessionMeta } from "./sessionMeta";
 import { verifiedStrengths } from "./strengths";
 import {
   spellingsToCheck,
@@ -240,10 +241,11 @@ export async function finishWarmup(lessonId: string, action: "review" | "skip", 
       vocabCredit.push(w.id);
     }
 
+    const meta: SessionMeta = { ...(session.meta as SessionMeta | null), ...analysisMeta() };
     const finalReview: WarmupReview = { ...reviewBase, errorsAdded, vocabCredit };
     await errorDb.conversationSession.update({
       where: { id: session.id },
-      data: { status: "ANALYZED", review: finalReview as unknown as Prisma.InputJsonValue, endedAt: now },
+      data: { status: "ANALYZED", review: finalReview as unknown as Prisma.InputJsonValue, meta: meta as unknown as Prisma.InputJsonValue, endedAt: now },
     });
     return finalReview;
   });

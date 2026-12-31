@@ -13,6 +13,7 @@ export interface FakeSession {
   mode: "WARMUP" | "SCENARIO";
   status: "ACTIVE" | "ANALYZED" | "SKIPPED" | "UNAVAILABLE";
   review: unknown;
+  meta?: unknown;
   createdAt: Date;
   endedAt: Date | null;
 }
@@ -155,6 +156,7 @@ export function makeFakeDb(init: Partial<FakeState> = {}): { db: AnalyzeFakeDb; 
           mode: data.mode!,
           status: data.status ?? "ACTIVE",
           review: data.review ?? null,
+          meta: data.meta ?? null,
           createdAt: new Date(),
           endedAt: data.endedAt ?? null,
         };

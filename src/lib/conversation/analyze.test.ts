@@ -5,6 +5,7 @@ vi.mock("../db", () => ({ prisma: {} }));
 
 import type { ConversationAnalysis } from "../prompts/conversationAnalysis";
 import { makeFakeDb, type FakeState } from "./fakeConversationDb";
+import { analysisMeta, chatMeta } from "./sessionMeta";
 import { AnalysisUnavailableError, creditableWords, finishWarmup } from "./analyze";
 
 const INTRO = "Hi! Let us talk about your working day and what you enjoy about it.";
@@ -315,6 +316,23 @@ describe("finishWarmup - vocabulary credit", () => {
     const res = await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(withFinding), now: NOW });
     expect(res.review?.vocabCredit).toEqual([]);
     expect(word(fake, "v2")?.correctStreak).toBeUndefined();
+  });
+});
+
+describe("finishWarmup - session metadata", () => {
+  const empty: ConversationAnalysis = { findings: [], topIssues: [], strengths: [] };
+
+  it("adds the analysis to what the start recorded", async () => {
+    const fake = setupActiveSession();
+    fake.state.sessions[0].meta = chatMeta();
+    await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(empty), now: NOW });
+    expect(fake.state.sessions[0].meta).toEqual({ ...chatMeta(), ...analysisMeta() });
+  });
+
+  it("a session from before the column gets only the analysis part", async () => {
+    const fake = setupActiveSession();
+    await finishWarmup("L1", "review", { db: fake.db, analyse: vi.fn().mockResolvedValue(empty), now: NOW });
+    expect(fake.state.sessions[0].meta).toEqual(analysisMeta());
   });
 });
 

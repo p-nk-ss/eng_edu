@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { CompleteArgs } from "../llm/types";
 
+/** Stored with every conversation (`ConversationSession.meta`): bump on any change of the prompt text. */
+export const ANALYSIS_PROMPT_VERSION = 1;
+
 export const ANALYSIS_LIMITS = { topIssues: 3, findings: 30, strengths: 3, text: 300 } as const;
 const L = ANALYSIS_LIMITS;
 

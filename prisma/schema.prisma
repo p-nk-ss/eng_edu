@@ -145,6 +145,7 @@ model ConversationSession {
   mode      ConversationMode
   status    ConversationStatus @default(ACTIVE)
   review    Json?
+  meta      Json? // M5d: SessionMeta - prompt versions and models
   createdAt DateTime           @default(now())
   endedAt   DateTime?
   turns     ConversationTurn[]

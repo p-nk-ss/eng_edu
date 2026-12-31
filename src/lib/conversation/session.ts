@@ -1,8 +1,9 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "../db";
 import type { LessonPlan } from "../lesson/createLesson";
 import type { ConversationStrength } from "../prompts/conversationAnalysis";
 import type { QuickFix } from "../prompts/quickFix";
+import { chatMeta } from "./sessionMeta";
 import type { TargetWord } from "./usedWords";
 import type { ConversationStatusName } from "./rules";
 
@@ -72,7 +73,7 @@ export const warmupKey = (lessonId: string) => ({ lessonId_mode: { lessonId, mod
 const isUniqueViolation = (e: unknown) => typeof e === "object" && e !== null && (e as { code?: unknown }).code === "P2002";
 
 export async function loadWarmupSession(lessonId: string, db: ConversationDb) {
-  return db.conversationSession.findUnique({ where: warmupKey(lessonId), select: { id: true, status: true, review: true } });
+  return db.conversationSession.findUnique({ where: warmupKey(lessonId), select: { id: true, status: true, review: true, meta: true } });
 }
 
 export async function loadTurns(sessionId: string, db: ConversationDb): Promise<WarmupTurn[]> {
@@ -119,7 +120,13 @@ export async function startWarmup(lessonId: string, db: ConversationDb = default
   try {
     // One nested create - the session and its opening turn are written atomically.
     await db.conversationSession.create({
-      data: { lessonId, mode: "WARMUP", status: "ACTIVE", turns: { create: { lessonId, role: "partner", text: intro, turnIndex: 0 } } },
+      data: {
+        lessonId,
+        mode: "WARMUP",
+        status: "ACTIVE",
+        meta: chatMeta() as unknown as Prisma.InputJsonValue,
+        turns: { create: { lessonId, role: "partner", text: intro, turnIndex: 0 } },
+      },
     });
   } catch (e) {
     if (!isUniqueViolation(e)) throw e;

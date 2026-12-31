@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { CompleteArgs, LlmMessage } from "../llm/types";
 
+/** Stored with every conversation (`ConversationSession.meta`): bump on any change of the prompt text. */
+export const QUICK_FIX_PROMPT_VERSION = 1;
+
 export const QUICK_FIX_LIMITS = { text: 200, note: 80, noteWords: 12 } as const;
 const L = QUICK_FIX_LIMITS;
 

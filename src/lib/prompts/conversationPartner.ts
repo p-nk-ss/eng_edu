@@ -1,5 +1,8 @@
 import type { CompleteArgs, LlmMessage } from "../llm/types";
 
+/** Stored with every conversation (`ConversationSession.meta`): bump on any change of the prompt text. */
+export const PARTNER_PROMPT_VERSION = 1;
+
 /** Max tokens for a single partner reply (short, spoken-register turns). */
 export const PARTNER_MAX_TOKENS = 220;
 

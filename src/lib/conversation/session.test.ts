@@ -5,6 +5,7 @@ vi.mock("../db", () => ({ prisma: {} }));
 
 import { makeFakeDb } from "./fakeConversationDb";
 import { getWarmup, LessonNotFoundError, setWarmupStatus, startWarmup } from "./session";
+import { chatMeta } from "./sessionMeta";
 
 const INTRO = "Hi! Let us talk about your working day and what you enjoy about it.";
 const lesson = { id: "L1", theme: "work", plan: { sections: { warmup: { intro: INTRO, questions: ["What do you do?"] } }, meta: { grammarTopicId: null, vocabIds: [] } } };
@@ -121,5 +122,22 @@ describe("conversation session", () => {
   it("setWarmupStatus on a missing lesson -> LessonNotFoundError", async () => {
     const { db } = makeFakeDb();
     await expect(setWarmupStatus("nope", "SKIPPED", db)).rejects.toBeInstanceOf(LessonNotFoundError);
+  });
+});
+
+describe("session metadata", () => {
+  const lessons = [{ id: "L1", theme: null, plan: { sections: { warmup: { intro: "Hi! How is work?", questions: [] } } } }];
+
+  it("a started conversation records the chat prompts and models, outside the state sent to the browser", async () => {
+    const { db, state } = makeFakeDb({ lessons });
+    await startWarmup("L1", db);
+    expect(state.sessions[0].meta).toEqual(chatMeta());
+    expect(await getWarmup("L1", db)).not.toHaveProperty("meta");
+  });
+
+  it("a conversation skipped before it started has none", async () => {
+    const { db, state } = makeFakeDb({ lessons });
+    await setWarmupStatus("L1", "SKIPPED", db);
+    expect(state.sessions[0].meta).toBeNull();
   });
 });
